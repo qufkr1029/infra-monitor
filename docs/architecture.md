@@ -19,6 +19,8 @@
 - 독립 배포: 서비스별 Jenkinsfile에서 해당 이미지·컨테이너만 교체
 - 자동 배포: main 웹훅 수신 후 마지막 성공 커밋과 서비스 관련 경로 비교, 수동 실행은 항상 배포
 - Compose 프로젝트·네트워크 유지, 작업별 Compose 복사본으로 파일 덮어쓰기 충돌 방지
+- B서버 수집기: Jenkins에서 커밋 태그 이미지·전용 Compose를 SSH Pipeline Steps로 전송 후 load·교체
+- B서버 전송: NPM HTTPS 주소 사용, 원격 Compose 프로젝트는 `infra-monitor-collector`
 - DB: 외부 PostgreSQL
 
 ## 모듈별 책임
@@ -29,7 +31,6 @@
 - `settings.py`: 설정 읽기·검증
 - `measurements.py`: 자원 측정
 - `transport.py`: HTTP 전송
-- `metric_log.py`: 파일 로그·오류 기록
 - Dockerfile: 수집기 모듈 전체 복사
 
 ### 화면
@@ -95,8 +96,7 @@ com.inframonitor
 
 - 전송 제한: 3초
 - 전송 실패: 실패 샘플 재전송 없이 다음 주기 새 샘플 전송
-- 파일 기록 실패: API 전송 계속 시도
-- 로그 용도: 기록용, 전송 대기열로 사용 안 함
+- 수집 지표·오류: 콘솔 출력만 수행, 별도 파일·전송 대기열 없음
 - DB 실패: 요청 실패, 메모리 저장으로 대체 안 함
 - 화면 조회 실패: 마지막 값 유지·오류 표시
 - 삭제 실패: 해당 배치 롤백·다음 정기 실행에서 재시도

@@ -22,6 +22,7 @@ pipeline {
 
     environment {
         DEPLOY_DIR = '/home/ubuntu/docker/projects/infra-monitor'
+        B_SERVER_HOST = '168.107.17.252'
     }
 
     stages {
@@ -30,6 +31,8 @@ pipeline {
                 script {
                     def scmVars = checkout scm
                     env.GIT_PREVIOUS_SUCCESSFUL_COMMIT = scmVars.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: ''
+                    env.GIT_COMMIT = scmVars.GIT_COMMIT
+                    env.COLLECTOR_IMAGE = "infra-monitor-collector:${scmVars.GIT_COMMIT}"
                 }
             }
         }
@@ -42,7 +45,7 @@ pipeline {
                         env.SERVICE_CHANGED = 'true'
                     } else {
                         def changedFiles = sh(
-                            script: 'git diff --name-only "$GIT_PREVIOUS_SUCCESSFUL_COMMIT" HEAD -- collector/ Jenkinsfile.collector docker-compose.yml',
+                            script: 'git diff --name-only "$GIT_PREVIOUS_SUCCESSFUL_COMMIT" HEAD -- collector/ Jenkinsfile.collector docker-compose.yml docker-compose.collector.yml',
                             returnStdout: true
                         ).trim()
                         env.SERVICE_CHANGED = changedFiles ? 'true' : 'false'
@@ -60,7 +63,31 @@ pipeline {
                 }
             }
             steps {
-                sh 'docker build -t infra-monitor-collector:latest ./collector'
+                timeout(time: 5, unit: 'MINUTES') {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'prod-db-01',
+                        usernameVariable: 'SSH_USER',
+                        passwordVariable: 'SSH_PASSWORD'
+                    )]) {
+                        script {
+                            def remote = [
+                                name: 'prod-db-01',
+                                host: env.B_SERVER_HOST,
+                                port: 22,
+                                user: env.SSH_USER,
+                                password: env.SSH_PASSWORD,
+                                allowAnyHosts: true,
+                                timeoutSec: 60
+                            ]
+                            def localArch = sh(script: "docker info --format '{{.Architecture}}'", returnStdout: true).trim()
+                            def remoteArch = sshCommand(remote: remote, command: "docker info --format '{{.Architecture}}'").trim()
+                            if (localArch != remoteArch) {
+                                error("A/B server architectures differ: ${localArch} / ${remoteArch}. Build stopped.")
+                            }
+                        }
+                    }
+                }
+                sh 'docker build -t "$COLLECTOR_IMAGE" -t infra-monitor-collector:latest ./collector'
             }
         }
 
@@ -78,15 +105,60 @@ pipeline {
                     cp docker-compose.yml "$DEPLOY_DIR/docker-compose.collector-local.yml"
                     cd "$DEPLOY_DIR"
                     docker compose -f docker-compose.collector-local.yml config --quiet
-                    # The host bind directory must be writable by the collector's UID.
-                    docker run --rm --network none --read-only --user 0:0 \\
-                        --cap-drop ALL --cap-add CHOWN \\
-                        -v "$DEPLOY_DIR/collector_logs:/logs" \\
-                        infra-monitor-collector:latest \\
-                        python -c 'import os; os.chown("/logs", 65534, 65534)'
                     docker compose -f docker-compose.collector-local.yml up -d --no-deps --no-build --force-recreate collector
                     docker compose -f docker-compose.collector-local.yml ps collector
                 '''
+            }
+        }
+
+        stage('Deploy Collector to B Server') {
+            when {
+                anyOf {
+                    triggeredBy 'UserIdCause'
+                    expression { env.SERVICE_CHANGED == 'true' }
+                }
+            }
+            steps {
+                timeout(time: 20, unit: 'MINUTES') {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'prod-db-01',
+                        usernameVariable: 'SSH_USER',
+                        passwordVariable: 'SSH_PASSWORD'
+                    )]) {
+                        script {
+                            def remote = [
+                                name: 'prod-db-01',
+                                host: env.B_SERVER_HOST,
+                                port: 22,
+                                user: env.SSH_USER,
+                                password: env.SSH_PASSWORD,
+                                allowAnyHosts: true,
+                                timeoutSec: 60
+                            ]
+                            def releaseDir = "${env.DEPLOY_DIR}/releases/${env.GIT_COMMIT}-${env.BUILD_NUMBER}"
+                            sh 'docker save -o collector-image.tar "$COLLECTOR_IMAGE"'
+                            writeFile file: 'collector-deploy.yml', text: readFile('docker-compose.collector.yml')
+                                .replace('${COLLECTOR_IMAGE:?Set COLLECTOR_IMAGE to the transferred image tag}', env.COLLECTOR_IMAGE)
+                            sshCommand remote: remote, command: "mkdir -p '${releaseDir}'"
+                            sshPut remote: remote, from: 'collector-image.tar', into: releaseDir
+                            sshPut remote: remote, from: 'collector-deploy.yml', into: releaseDir
+                            sshCommand remote: remote, command: """
+                                set -eu
+                                cd '${releaseDir}'
+                                docker load -i collector-image.tar
+                                docker compose -f collector-deploy.yml config --quiet
+                                docker compose -f collector-deploy.yml up -d --no-deps --no-build --pull never --force-recreate collector
+                                docker compose -f collector-deploy.yml ps collector
+                                rm -f collector-image.tar
+                            """
+                        }
+                    }
+                }
+            }
+            post {
+                always {
+                    sh 'rm -f collector-image.tar collector-deploy.yml'
+                }
             }
         }
     }

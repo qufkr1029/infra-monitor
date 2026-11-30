@@ -1,12 +1,12 @@
 # infra-monitor
 
 Linux 호스트 전체 CPU·메모리와 루트 파일시스템(`/`)을 수집하는 초기 데모입니다.
-Python 수집기가 10초마다 지표를 콘솔·파일에 기록하고 Spring Boot 백엔드로 전송합니다.
+Python 수집기가 10초마다 지표를 콘솔에 출력하고 Spring Boot 백엔드로 전송합니다.
 백엔드는 PostgreSQL에 수집 지표를 저장합니다. `/`에서 서버별 최신값을 보여주는 웹 화면을 제공합니다.
 
 ## 구성
 
-- `collector/`: Python 3.15, 표준 라이브러리 기반 수집·파일 기록·HTTP 전송. 실행·설정·측정·전송·로그 모듈로 분리
+- `collector/`: Python 3.15, 표준 라이브러리 기반 수집·콘솔 출력·HTTP 전송. 실행·설정·측정·전송 모듈로 분리
 - `backend/`: Java 25, Spring Boot 4.2.0, Gradle 9.8.0, Spring Data JPA + Hibernate, Spring Web MVC·Validation, PostgreSQL
 - `backend/src/main/resources/static/`: HTML·CSS·JavaScript 모니터링 화면. 별도 프런트엔드 빌드나 외부 CDN 없음
 - `docker-compose.yml`: 백엔드·수집기 실행. 호스트에 공개하는 포트는 없습니다.
@@ -75,7 +75,7 @@ Jenkins 실행 계정에 해당 경로의 생성·쓰기 권한이 있어야 합
 
 두 작업은 같은 A서버 Docker 엔진을 사용해야 합니다. 여러 노드를 사용하는 Jenkins에서는
 두 Jenkinsfile의 `agent any`를 A서버 전용 라벨로 변경합니다.
-배포 폴더의 `.env`와 `collector_logs`는 그대로 사용합니다.
+배포 폴더의 `.env`는 그대로 사용하며 수집기 파일 로그용 폴더는 필요하지 않습니다.
 Compose 파일은 작업별로 `docker-compose.backend.yml`, `docker-compose.collector-local.yml`에
 복사하므로 두 작업이 같은 파일을 덮어쓰지 않습니다. 두 파일 모두 원본의 `name: infra-monitor`를
 유지하여 기존 컨테이너와 네트워크를 사용합니다. 이 구성은 기존 A서버의 독립 배포용입니다.
@@ -98,7 +98,8 @@ Compose 파일은 작업별로 `docker-compose.backend.yml`, `docker-compose.col
 
 main push는 두 작업을 호출하지만 각 작업은 마지막 성공 빌드 커밋과 현재 HEAD를 비교하여
 해당 서비스 경로(`backend/` 또는 `collector/`), 해당 Jenkinsfile, `docker-compose.yml` 변경 시에만
-이미지 빌드·배포를 실행합니다. 공용 Compose 변경은 두 서비스를 모두 배포합니다.
+이미지 빌드·배포를 실행합니다. 수집기는 `docker-compose.collector.yml` 변경도 감지합니다.
+공용 Compose 변경은 두 서비스를 모두 배포합니다.
 문서만 변경되면 Checkout·변경 확인까지만 실행하고 빌드·배포는 생략합니다.
 웹훅 자체는 파일 경로를 구분하지 않고 두 Jenkins 작업을 모두 호출합니다.
 각 작업의 `Check Changes`가 배포 여부를 결정하며, 관련 변경이 없으면
@@ -114,7 +115,7 @@ main push는 두 작업을 호출하지만 각 작업은 마지막 성공 빌드
 전환 후 수동 작업도 해당 서비스의 Compose 복사본과 서비스 이름을 지정합니다.
 특히 `down`은 같은 프로젝트의 다른 서비스에도 영향을 줄 수 있으므로 독립 배포에 사용하지 않습니다.
 
-백엔드가 재시작하는 동안 수집기는 측정·파일 기록을 계속하지만 전송 실패 지표는 재전송하지 않습니다.
+백엔드가 재시작하는 동안 수집기는 측정·콘솔 출력을 계속하지만 전송 실패 지표는 재전송하지 않습니다.
 백엔드 복구 후 새 지표부터 전송하므로 해당 기간의 DB 이력에는 공백이 생길 수 있습니다.
 
 ## 배포 후 서버에서 확인
@@ -217,12 +218,11 @@ CREATE DATABASE "infra-monitor";
 현재 제공받은 접속값이 반영되어 있으며 비밀번호 변경 시 이미지를 다시 빌드·배포합니다.
 비밀번호에 포함된 `#`는 properties 값 중간에 있을 때 주석으로 처리되지 않습니다.
 
-수집 간격·로그 크기 또는 DB 주소·이름·사용자를 바꾸려면 A서버의
+수집 간격 또는 DB 주소·이름·사용자를 바꾸려면 A서버의
 `/home/ubuntu/docker/projects/infra-monitor/.env`에서 아래 값을 변경할 수 있습니다.
 
 ```dotenv
 COLLECTION_INTERVAL_SECONDS=10
-LOG_MAX_BYTES=5242880
 DB_HOST=168.107.17.252
 DB_PORT=5432
 DB_NAME=infra-monitor
@@ -264,7 +264,7 @@ DB 지표는 기본 7일 보관합니다. 백엔드 스케줄러가 매시간 �
 배포 폴더 `.env`에서 `METRICS_RETENTION_ENABLED`(기본 `true`), `METRICS_RETENTION_DAYS`(기본 `7`),
 `METRICS_RETENTION_BATCH_SIZE`(기본 `1000`, 허용 `1~10000`),
 `METRICS_RETENTION_CRON`(기본 `"0 0 * * * *"`, UTC 기준 Spring 6필드 cron)을 설정할 수 있습니다.
-변경 후 `docker compose up -d`로 적용합니다. DB 보관 정책은 수집기 로그 파일에 적용되지 않습니다.
+변경 후 `docker compose up -d`로 적용합니다.
 삭제된 공간은 PostgreSQL autovacuum을 통해 재사용되며, 디스크 파일 크기가 즉시 줄어드는 것은 아닙니다.
 `docs/schema.sql`은 엔티티 기준의 참고용 PostgreSQL DDL과 코멘트입니다. 엔티티 변경 시 함께 갱신합니다.
 이 파일은 실행 리소스 밖에 있으며 JAR·Docker 이미지에 포함하지 않습니다.
@@ -297,50 +297,76 @@ LIMIT 10;
 - `GET /api/metrics/history/{hostId}?minutes=5`: 서버별 수집 시각 오름차순 이력. 구간은 1·5·10·30·60·180·360·720·1440분만 허용하며 기본 5분, 데이터가 없으면 `[]`
 - `GET /api/metrics/latest/{hostId}`: 특정 서버의 최신값. 기록이 없으면 HTTP 404
 
-POST 형식은 수집 로그의 JSON과 같습니다. 시간은 UTC, 용량은 바이트, 사용률은 0~100입니다.
+POST 형식은 수집기 콘솔에 출력하는 JSON과 같습니다. 시간은 UTC, 용량은 바이트, 사용률은 0~100입니다.
 모든 수집 시점의 데이터를 DB에 저장하고 같은 시각의 중복 전송은 무시합니다.
 최신값은 `collected_at` 기준으로 조회하므로 오래된 데이터가 최신값을 덮어쓰지 않습니다.
 호스트 이름을 식별자로 사용하므로 이후 서버를 추가할 때 호스트 이름이 서로 달라야 합니다.
 화면에서는 `collected_at`과 `received_at`으로 수집·수신 시점을 확인할 수 있습니다.
 
 전송 제한 시간은 3초입니다. 실패한 샘플은 오류로 기록하고 다음 주기의 새 지표를 전송합니다.
-실패 샘플을 재전송하거나 과거 로그를 백엔드로 복구하는 기능은 없습니다.
-파일 기록에 실패해도 백엔드 전송은 시도합니다.
-독립 실행 시 `METRICS_API_URL`을 지정하지 않으면 기존처럼 파일·콘솔 기록만 수행합니다.
+실패 샘플을 재전송하는 기능은 없습니다. 수집기는 별도 로그 파일을 생성하지 않습니다.
+독립 실행 시 `METRICS_API_URL`을 지정하지 않으면 기존처럼 콘솔 출력만 수행합니다.
 백엔드 재시작 후에도 DB에 저장된 지표를 조회합니다. DB 저장 실패 시 메모리로 대체하지 않습니다.
 현재 백엔드에는 인증 기능이 없습니다. 수집기는 기본 네트워크에서 전송하며, 도메인 접근은 NPM을 경유합니다.
-추가 서버의 원격 수집기 연결은 후속 단계입니다.
+추가 서버의 원격 수집기는 아래 Jenkins SSH 배포로 실행합니다.
 
-## 수집 로그 파일
+## B서버 수집기 SSH 배포
 
-서버의 `/home/ubuntu/docker/projects/infra-monitor/collector_logs`에 저장합니다.
+`Jenkinsfile.collector`는 A서버 수집기 배포 후 B서버(`168.107.17.252:22`)에도 배포합니다.
+B서버 배포 경로는 `/home/ubuntu/docker/projects/infra-monitor`입니다.
+소스 전체를 복사하거나 B서버에서 빌드하지 않고, A서버에서 완성한 이미지와 Compose만 전달합니다.
 
-```text
-collector_logs/
-  2026-11-25-1.log
-  2026-11-25-2.log
-  2026-11-26-1.log
-```
+사전 조건:
 
-- 한국 시간(UTC+9) 기준 날짜가 바뀌면 새 날짜의 1번 파일을 사용합니다.
-- 기본 파일당 5MiB(5,242,880바이트)이며, 다음 줄이 한도를 넘으면 순번을 증가시킵니다.
-  한 줄 자체가 한도보다 크면 해당 줄은 하나의 파일에 온전히 기록합니다.
-- 재시작·재배포 시 같은 날짜의 마지막 파일에 이어 쓰며, 가득 찼으면 다음 번호를 사용합니다.
-- 파일 개수·보관 기간 제한과 자동 삭제는 없습니다. 삭제는 운영자가 직접 관리합니다.
-- 수집 오류도 JSON 오류 기록으로 파일에 남깁니다. 폴더 권한·디스크 부족으로 기록할 수 없는 오류는 콘솔로 확인합니다.
-- `.env`의 `LOG_MAX_BYTES`로 파일당 크기를 변경할 수 있습니다.
+- Jenkins 플러그인: SSH Pipeline Steps (`ssh-steps`)
+- Jenkins Credentials: `prod-db-01`, Username with password 유형, B서버 `ubuntu` 계정과 비밀번호
+- B서버: Docker·Compose 설치, SSH 계정의 Docker 실행·배포 폴더 쓰기 권한
+- A/B서버: 같은 Docker CPU 아키텍처 필요, 빌드 전에 비교하고 다르면 중단
+- B서버에서 `https://infra.134.185.112.165.nip.io/api/metrics`로 접근 가능
+
+배포 순서:
+
+1. 커밋 ID 태그와 `latest` 태그로 수집기 이미지를 한 번 빌드합니다.
+2. 기존 A서버 수집기를 교체합니다. A서버 백엔드는 교체하지 않습니다.
+3. 이미지를 `docker save`로 파일에 내보냅니다.
+4. `docker-compose.collector.yml`의 `COLLECTOR_IMAGE`를 이번 커밋의 이미지 이름으로 치환해
+   `collector-deploy.yml`을 생성합니다. B서버에 별도의 `.env` 파일을 만들지 않습니다.
+5. SSH 플러그인으로 두 파일을 B서버의 `releases/<커밋ID>-<빌드번호>/`에 전송합니다.
+   파일 전송이 끝난 뒤 `docker load`를 실행하며, 이미지 등록 완료까지 기다립니다.
+6. Compose 설정 검사 후 `--no-deps --no-build --pull never --force-recreate collector`로 수집기만 생성·교체합니다.
+7. 컨테이너 상태를 출력하고 성공한 경우 B서버 이미지 전송 파일을 삭제합니다.
+   Jenkins 작업 공간의 전송 파일은 성공·실패와 관계없이 정리합니다.
+
+`docker-compose.collector.yml`은 B서버 실행용이며 `build` 설정이 없습니다.
+프로젝트 이름은 `infra-monitor-collector`로 고정합니다. 로그 파일용 볼륨은 사용하지 않습니다.
+전송 목적지는 Compose에 HTTPS 주소로 직접 지정합니다.
+수집 간격은 기본 10초이며 환경변수 `COLLECTION_INTERVAL_SECONDS`로 변경할 수 있습니다.
+수동으로 원본 Compose를 사용할 때는 필수 환경변수 `COLLECTOR_IMAGE`에 로드한 이미지 태그를 지정합니다.
+Jenkins가 만든 버전별 Compose에는 이미지 태그가 직접 기록되므로 추가 설정 없이 실행할 수 있습니다.
+
+B서버 배포 단계 전체 제한 시간은 20분이고 SSH 연결·소켓 제한 시간은 60초입니다.
+명령·전송 실패 시 작업은 실패하며 다음 교체 명령을 진행하지 않습니다.
+B서버 배포 실패 시 이미 완료한 A서버 배포는 자동으로 되돌리지 않습니다.
+이전 버전 이미지와 Compose는 유지하며 자동 정리하지 않습니다.
+현재 SSH 접속은 확인 작업과 동일하게 `allowAnyHosts: true`를 사용해 호스트 키 검증을 생략합니다.
+
+현재 성공 판정은 컨테이너 시작과 `ps` 명령 완료까지입니다.
+배포 후 모니터링 화면에서 `prod-db-01`의 새 지표 수신도 확인합니다.
+서버 식별자는 `/etc/hostname`이므로 A서버와 달라야 합니다.
+이전 버전으로 복구할 때는 해당 버전 폴더의 `collector-deploy.yml`로 같은 프로젝트의 수집기를 교체합니다.
+
+## 수집기 콘솔 출력
+
+수집 지표는 표준 출력, 시작·수집·전송 오류는 표준 오류로 출력합니다.
+별도 로그 파일을 만들지 않으며 `COLLECTOR_LOG_DIR`, `LOG_MAX_BYTES` 설정은 사용하지 않습니다.
+콘솔 출력은 다음 명령으로 확인합니다.
 
 ```bash
-cd /home/ubuntu/docker/projects/infra-monitor
-ls -lh collector_logs
-# 실제 생성된 파일명으로 바꿔서 확인
-tail -f collector_logs/2026-11-25-1.log
+docker compose logs -f --tail=10 collector
 ```
 
-Jenkins는 최초 배포 시 호스트 로그 폴더를 준비하고 수집기 사용자(UID/GID 65534)에 소유권을 부여합니다.
-서버에서 파일을 직접 삭제할 때 권한이 없다면 `sudo`를 사용합니다. 재배포 시 기존 로그는 삭제하지 않습니다.
-Compose에서 Docker 로그 드라이버와 용량 제한을 별도로 지정하지 않습니다.
-콘솔 로그에는 Docker 데몬의 기본 로그 설정이 적용되며, `collector_logs` 파일 설정과는 별개입니다.
+Docker가 보관하는 컨테이너 로그에는 Docker 데몬의 로그 설정이 적용됩니다.
+기존 서버에 남아 있는 `collector_logs` 폴더와 파일은 배포 시 자동 삭제하지 않습니다.
 
 ## Jenkins 없이 직접 실행할 경우
 
@@ -351,8 +377,6 @@ Windows Docker Desktop은 A서버 지표 검증에 사용할 수 없습니다.
 ```bash
 docker build -t infra-monitor-collector:latest ./collector
 docker build -t infra-monitor-backend:latest ./backend
-mkdir -p collector_logs
-sudo chown 65534:65534 collector_logs
 # 위 PostgreSQL 설정 절차에 따라 .env 준비
 docker compose up -d
 docker compose logs -f --tail=10 collector
@@ -382,7 +406,7 @@ Windows에서는 `gradlew.bat`를 사용합니다.
 - 용량은 바이트, 사용률은 퍼센트, 수집 시각은 UTC로 출력합니다. `host_id`는 호스트 `/etc/hostname`에서 읽습니다.
 
 호스트 `/proc`와 `/`는 읽기 전용으로 마운트합니다. 호스트 PID·네트워크 모드나 privileged 권한은 사용하지 않습니다.
-외부 포트와 CPU·메모리 제한은 설정하지 않았습니다. 수집 로그 파일은 자동 삭제하지 않습니다.
+외부 포트와 CPU·메모리 제한은 설정하지 않았습니다.
 수집 오류는 표준 오류로 출력하고 다음 주기에 다시 시도합니다.
 
 ## A서버 검증
