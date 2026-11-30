@@ -1,0 +1,40 @@
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout()
+    }
+
+    environment {
+        DEPLOY_DIR = '/home/ubuntu/docker/projects/infra-monitor'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build Backend Image') {
+            steps {
+                sh 'docker build -t infra-monitor-backend:latest ./backend'
+            }
+        }
+
+        stage('Deploy Backend') {
+            steps {
+                sh '''
+                    set -eu
+                    mkdir -p "$DEPLOY_DIR"
+                    cp docker-compose.yml "$DEPLOY_DIR/docker-compose.backend.yml"
+                    cd "$DEPLOY_DIR"
+                    docker compose -f docker-compose.backend.yml config --quiet
+                    docker compose -f docker-compose.backend.yml up -d --no-deps --no-build --force-recreate backend
+                    docker compose -f docker-compose.backend.yml ps backend
+                '''
+            }
+        }
+    }
+}

@@ -10,7 +10,8 @@ Python 수집기가 10초마다 지표를 콘솔·파일에 기록하고 Spring 
 - `backend/`: Java 25, Spring Boot 4.2.0, Gradle 9.8.0, Spring Data JPA + Hibernate, Spring Web MVC·Validation, PostgreSQL
 - `backend/src/main/resources/static/`: HTML·CSS·JavaScript 모니터링 화면. 별도 프런트엔드 빌드나 외부 CDN 없음
 - `docker-compose.yml`: 백엔드·수집기 실행. 호스트에 공개하는 포트는 없습니다.
-- `Jenkinsfile`: 두 이미지 빌드 후 배포
+- `Jenkinsfile`: 기존 통합 배포, 전환 완료 전까지 유지
+- `Jenkinsfile.backend`, `Jenkinsfile.collector`: 서비스별 독립 빌드·배포, 현재 수동 실행용
 
 수집기는 Compose 내부 주소 `http://backend:8080/api/metrics`로 전송합니다.
 백엔드는 기본 네트워크와 기존 `npm-network`에 함께 연결합니다. 수집기는 기본 네트워크만 사용합니다.
@@ -64,6 +65,43 @@ Jenkins에서 보이는 배포 경로가 호스트 경로와 다른 마운트라
 Jenkins 실행 계정에 해당 경로의 생성·쓰기 권한이 있어야 합니다. 권한이 없다면 호스트에서 미리 생성하고
 기존 boot 배포 폴더와 같은 방식으로 권한을 설정합니다. 기존 boot 이미지·컨테이너와는 분리하고 `npm-network`만 공유합니다.
 이미지 정리는 공유 Docker 엔진의 다른 프로젝트에 영향을 줄 수 있어 파이프라인에 넣지 않았습니다.
+
+## 독립 배포 전환 준비
+
+현재 A서버에서 실행 중인 Compose 프로젝트 `infra-monitor`를 유지하면서 서비스별로 교체합니다.
+`Jenkinsfile.backend`는 백엔드만, `Jenkinsfile.collector`는 수집기만 빌드합니다.
+배포 명령에 서비스 이름과 `--no-deps`를 지정하므로 다른 서비스는 시작·중지·재생성하지 않습니다.
+수집기의 전송 주소와 기존 Docker 내부 네트워크는 변경하지 않습니다.
+
+두 작업은 같은 A서버 Docker 엔진을 사용해야 합니다. 여러 노드를 사용하는 Jenkins에서는
+두 Jenkinsfile의 `agent any`를 A서버 전용 라벨로 변경합니다.
+배포 폴더의 `.env`와 `collector_logs`는 그대로 사용합니다.
+Compose 파일은 작업별로 `docker-compose.backend.yml`, `docker-compose.collector-local.yml`에
+복사하므로 두 작업이 같은 파일을 덮어쓰지 않습니다. 두 파일 모두 원본의 `name: infra-monitor`를
+유지하여 기존 컨테이너와 네트워크를 사용합니다. 이 구성은 기존 A서버의 독립 배포용입니다.
+
+전환 순서:
+
+1. 두 Jenkinsfile을 저장소에 반영합니다. 기존 통합 작업에 자동 배포가 연결되어 있으면
+   이 push도 기존 방식으로 전체 배포될 수 있으므로 서비스별 검증과 구분합니다.
+2. 같은 저장소·`*/main`을 사용하는 Jenkins Pipeline 작업 두 개를 생성하고,
+   Script Path를 각각 `Jenkinsfile.backend`, `Jenkinsfile.collector`로 지정합니다.
+   초기 검증용 작업에는 자동 트리거를 설정하지 않습니다.
+3. 기존 통합 작업이 실행 중이지 않은 상태에서 새 작업을 하나씩 수동 실행합니다.
+   대상 서비스의 컨테이너만 교체되고 다른 서비스의 컨테이너 ID·시작 시각은 유지되는지 확인합니다.
+   `ps` 출력만으로 지표 수신 성공을 보장하지 않으므로 화면의 새 지표도 확인합니다.
+4. 수동 검증 후 기존 통합 작업의 자동 트리거를 끄고 새 작업의 자동 배포를 설정합니다.
+   변경 경로별 실행 조건과 웹훅 연결은 후속 단계이며 현재 Jenkinsfile에는 포함하지 않습니다.
+   기존 통합 작업과 새 작업은 동시에 실행하지 않습니다.
+
+각 작업은 `disableConcurrentBuilds()`로 같은 서비스의 중복 빌드·배포를 막습니다.
+서비스별 배포는 서로 다른 이미지와 Compose 복사본을 사용합니다.
+기존 배포 폴더의 `docker-compose.yml`은 새 작업에서 갱신하지 않으므로,
+전환 후 수동 작업도 해당 서비스의 Compose 복사본과 서비스 이름을 지정합니다.
+특히 `down`은 같은 프로젝트의 다른 서비스에도 영향을 줄 수 있으므로 독립 배포에 사용하지 않습니다.
+
+백엔드가 재시작하는 동안 수집기는 측정·파일 기록을 계속하지만 전송 실패 지표는 재전송하지 않습니다.
+백엔드 복구 후 새 지표부터 전송하므로 해당 기간의 DB 이력에는 공백이 생길 수 있습니다.
 
 ## 배포 후 서버에서 확인
 
