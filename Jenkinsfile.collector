@@ -27,13 +27,17 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                checkout scm
+                script {
+                    def scmVars = checkout scm
+                    env.GIT_PREVIOUS_SUCCESSFUL_COMMIT = scmVars.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: ''
+                }
             }
         }
 
         stage('Check Changes') {
             steps {
                 script {
+                    echo "Previous successful commit: ${env.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: 'none'}"
                     if (!env.GIT_PREVIOUS_SUCCESSFUL_COMMIT) {
                         env.SERVICE_CHANGED = 'true'
                     } else {
