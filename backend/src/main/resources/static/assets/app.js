@@ -12,6 +12,95 @@
   let selectedHost = "";
   let lastError = "";
   let loading = false;
+  let activeMetric = "cpu";
+  let history = [];
+  let historyKey = "";
+  let historyRequest = 0;
+  const metricNames = { cpu: "CPU", memory: "메모리", filesystem: "파일시스템" };
+
+  function historyValue(sample) {
+    const metric = sample.metrics;
+    if (activeMetric === "filesystem") {
+      return (metric.filesystems.find(item => item.mountpoint === "/") || metric.filesystems[0])?.used_percent;
+    }
+    return metric[activeMetric]?.used_percent;
+  }
+
+  function renderHistory() {
+    const name = metricNames[activeMetric];
+    $("trend-title").textContent = `${name} 사용률`;
+    document.querySelectorAll("[data-metric]").forEach(card => {
+      const selected = card.dataset.metric === activeMetric;
+      card.classList.toggle("selected", selected);
+      card.setAttribute("aria-pressed", String(selected));
+    });
+    const end = Date.now();
+    const start = end - Number($("history-range").value) * 60_000;
+    const points = history.filter(sample => Date.parse(sample.metrics.collected_at) >= start
+      && Date.parse(sample.metrics.collected_at) <= end)
+      .map(sample => ({ time: Date.parse(sample.metrics.collected_at), value: historyValue(sample) }))
+      .filter(point => Number.isFinite(point.value));
+    const svg = $("trend-chart");
+    svg.replaceChildren();
+    svg.setAttribute("aria-label", `${name} 사용률 추이, ${points.length}개 측정값`);
+    const create = (tag, attrs) => {
+      const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+      svg.append(element);
+      return element;
+    };
+    for (let i = 0; i <= 10; i++) create("line", { x1: i * 100, x2: i * 100, y1: 0, y2: 260, class: "chart-grid" });
+    for (let i = 0; i <= 4; i++) create("line", { x1: 0, x2: 1000, y1: i * 65, y2: i * 65, class: "chart-grid" });
+    // Missing collections remain gaps instead of suggesting continuous measurements.
+    const groups = [];
+    points.forEach(point => {
+      if (!groups.length || point.time - groups.at(-1).at(-1).time > 30_000) groups.push([]);
+      groups.at(-1).push(point);
+    });
+    for (const group of groups) {
+      const coords = group.map(point => [1000 * (point.time - start) / (end - start), 260 * (1 - Math.max(0, Math.min(100, point.value)) / 100)]);
+      const line = coords.map(([x, y], index) => `${index ? "L" : "M"}${x},${y}`).join(" ");
+      create("path", { d: `${line} L${coords.at(-1)[0]},260 L${coords[0][0]},260 Z`, class: "chart-area" });
+      create("path", { d: line, class: "chart-line" });
+      if (coords.length === 1) create("circle", { cx: coords[0][0], cy: coords[0][1], r: 3, class: "chart-point" });
+    }
+    $("chart-empty").hidden = points.length > 0;
+    $("chart-start").textContent = timeLabel(start);
+    $("chart-end").textContent = timeLabel(end);
+    $("trend-current").textContent = `${percent(currentSnapshot() ? historyValue(currentSnapshot()) : undefined)}%`;
+    $("trend-average").textContent = points.length ? `${percent(points.reduce((sum, point) => sum + point.value, 0) / points.length)}%` : "—";
+    $("trend-max").textContent = points.length ? `${percent(Math.max(...points.map(point => point.value)))}%` : "—";
+    $("trend-chart").dataset.metric = activeMetric;
+  }
+
+  async function refreshHistory() {
+    const request = ++historyRequest;
+    const host = selectedHost;
+    const minutes = $("history-range").value;
+    const key = `${host}:${minutes}`;
+    if (key !== historyKey) { history = []; historyKey = key; }
+    renderHistory();
+    if (!host) { $("chart-empty").textContent = "서버의 첫 수집을 기다리고 있습니다."; return; }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    $("history-state").textContent = "이력 조회 중…";
+    try {
+      const response = await fetch(`/api/metrics/history/${encodeURIComponent(host)}?minutes=${minutes}`, { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw new Error("이력 조회 실패");
+      const result = await response.json();
+      if (!Array.isArray(result) || !result.every(item => item?.metrics?.cpu && item.metrics.memory && Array.isArray(item.metrics.filesystems))) throw new Error("잘못된 이력 응답");
+      if (request !== historyRequest) return;
+      history = result;
+      $("history-state").textContent = `수집 이력 ${result.length}개 · 10초마다 갱신 · 30초 초과 공백은 선을 연결하지 않음`;
+      $("chart-empty").textContent = "선택한 구간에 수집 이력이 없습니다.";
+      renderHistory();
+    } catch (error) {
+      if (request !== historyRequest) return;
+      $("history-state").textContent = "이력을 불러오지 못했습니다. 다음 갱신에서 다시 시도합니다.";
+      $("chart-empty").textContent = "이력을 불러올 수 없습니다.";
+      renderHistory();
+    } finally { clearTimeout(timeout); }
+  }
 
   function timeLabel(value) {
     const date = new Date(value);
@@ -158,6 +247,7 @@
       $("checked-at").textContent = `마지막 조회 ${timeLabel(Date.now())}`;
       lastError = "";
       render();
+      refreshHistory();
     } catch (error) {
       lastError = error.name === "AbortError" ? "백엔드 응답이 지연되고 있습니다."
         : error instanceof TypeError ? "백엔드에 연결할 수 없습니다." : error.message;
@@ -174,7 +264,19 @@
     }
   }
 
-  $("server").addEventListener("change", () => { selectedHost = $("server").value; render(); });
+  $("server").addEventListener("change", () => { selectedHost = $("server").value; render(); refreshHistory(); });
+  document.querySelectorAll("[data-metric]").forEach(card => {
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-controls", "trend-chart");
+    const select = () => { activeMetric = card.dataset.metric; renderHistory(); };
+    card.addEventListener("click", select);
+    card.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); }
+    });
+  });
+  $("history-range").addEventListener("change", refreshHistory);
+  renderHistory();
   $("refresh").addEventListener("click", refresh);
   setInterval(refresh, POLL_INTERVAL);
   setInterval(() => { if (!loading) updateFreshness(); }, 1_000);

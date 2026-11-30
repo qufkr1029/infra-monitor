@@ -39,6 +39,13 @@ public class MetricsService {
         return repository.findLatestForHost(hostId).map(ServerMetric::toSnapshot);
     }
 
+    @Transactional(readOnly = true)
+    public List<MetricsSnapshot> findHistory(String hostId, int minutes) {
+        var until = java.time.Instant.now();
+        return repository.findHistory(hostId, until.minusSeconds(minutes * 60L), until)
+                .stream().map(ServerMetric::toSnapshot).toList();
+    }
+
     public void checkConnection() {
         repository.checkConnection();
     }

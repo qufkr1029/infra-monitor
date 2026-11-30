@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,6 +44,15 @@ public class MetricsController {
     @GetMapping("/metrics/latest")
     public List<MetricsSnapshot> latest() {
         return service.findAll();
+    }
+
+    @GetMapping("/metrics/history/{hostId}")
+    public List<MetricsSnapshot> history(@PathVariable String hostId,
+                                        @RequestParam(defaultValue = "5") int minutes) {
+        if (minutes != 5 && minutes != 15 && minutes != 60) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Minutes must be 5, 15 or 60");
+        }
+        return service.findHistory(hostId, minutes);
     }
 
     @GetMapping("/metrics/latest/{hostId}")

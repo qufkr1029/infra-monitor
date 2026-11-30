@@ -93,3 +93,52 @@ footer { color: var(--muted); text-align: center; font-size: .8125rem; line-heig
   .filesystem-path { grid-column: 1 / -1; }
   .collection { padding: 0 20px; }
 }
+/* Performance dashboard */
+main { max-width: 1440px; }
+.metrics { gap: 16px; }
+.card[data-metric] { cursor: pointer; transition: border-color .15s, background .15s; border-top: 3px solid transparent; }
+.card[data-metric]:hover { background: #f7fbfd; border-color: #a7cbd6; }
+.card[data-metric].selected { border-color: #1687b0; background: #f0f9fd; box-shadow: 0 0 0 1px #1687b014; }
+.card[data-metric="memory"].selected { border-color: #8060b4; background: #f8f5fc; }
+.card[data-metric="filesystem"].selected { border-color: #20866b; background: #f0faf6; }
+.card[data-metric="memory"] progress { --accent: #8060b4; }
+.card[data-metric="filesystem"] progress { --accent: #20866b; }
+.metric-value { margin: 15px 0; font-size: 2.6rem; }
+.trend-panel { padding: 28px; }
+.trend-panel h2 { font-size: 1.5rem; letter-spacing: -.04em; }
+.trend-panel .eyebrow { margin-bottom: 7px; }
+.range-control { display: flex; gap: 12px; align-items: center; }
+.range-control label { font-size: .85rem; color: var(--muted); }
+.range-control select { width: 150px; appearance: auto; padding-right: 12px; }
+.chart-top, .chart-axis { display: flex; justify-content: space-between; gap: 12px; font-size: .75rem; color: var(--muted); }
+.chart-top { margin-bottom: 8px; }
+.chart-axis { margin-top: 8px; }
+.chart-wrap { position: relative; height: 300px; border: 1px solid #cbdce6; background: #fcfeff; }
+#trend-chart { width: 100%; height: 100%; display: block; --chart-color: #1687b0; }
+#trend-chart[data-metric="memory"] { --chart-color: #8060b4; }
+#trend-chart[data-metric="filesystem"] { --chart-color: #20866b; }
+.chart-grid { stroke: #e2eaf0; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart-area { fill: var(--chart-color); fill-opacity: .16; }
+.chart-line { fill: none; stroke: var(--chart-color); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.chart-point { fill: var(--chart-color); }
+.chart-empty { position: absolute; top: 45%; width: 100%; text-align: center; margin: 0; color: var(--muted); font-size: .9rem; padding: 0 12px; }
+.chart-summary { display: flex; gap: 40px; align-items: center; padding-top: 24px; margin-top: 20px; border-top: 1px solid var(--line); }
+.chart-summary span { display: block; color: var(--muted); font-size: .8rem; margin-bottom: 8px; }
+.chart-summary strong { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-summary p { margin: 0 0 0 auto; max-width: 320px; color: var(--muted); font-size: .8rem; line-height: 1.7; }
+@media (max-width: 600px) {
+  .trend-panel { padding: 20px; }
+  .chart-wrap { height: 220px; }
+  .chart-summary { flex-wrap: wrap; gap: 24px; }
+  .chart-summary p { margin: 0; max-width: none; width: 100%; }
+  .chart-summary strong { font-size: 1.3rem; }
+  .range-control label { display: none; }
+  .range-control select { width: 125px; }
+  .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .card { padding: 12px 10px; }
+  .card-heading { align-items: flex-start; flex-direction: column; }
+  .card-heading > span { font-size: .7rem; }
+  .metric-value { font-size: 1.7rem; }
+  .unit { font-size: .8rem; margin-left: 2px; }
+  .card-description { font-size: .7rem; }
+}

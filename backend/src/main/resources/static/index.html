@@ -21,7 +21,7 @@
       <div>
         <p class="eyebrow">SERVER OVERVIEW</p>
         <h1 id="page-title">서버 모니터링</h1>
-        <p class="subtitle">서버의 현재 자원 사용량을 확인하세요.</p>
+        <p class="subtitle">현재 사용량과 시간에 따른 변화를 한눈에 확인하세요.</p>
       </div>
       <div class="controls">
         <div class="server-field">
@@ -35,24 +35,35 @@
     <div class="notice" id="notice" role="status">첫 수집 데이터를 확인하고 있습니다.</div>
 
     <section class="metrics" aria-label="현재 자원 사용량" aria-busy="true" id="metrics">
-      <article class="card">
+      <article class="card" data-metric="cpu">
         <div class="card-heading"><h2>CPU</h2><span>전체 CPU 기준</span></div>
         <p class="metric-value"><span id="cpu-value">—</span><span class="unit">%</span></p>
         <progress id="cpu-bar" max="100" value="0" aria-label="CPU 사용률"></progress>
         <p class="card-description">수집 구간의 평균 사용률</p>
       </article>
-      <article class="card">
+      <article class="card" data-metric="memory">
         <div class="card-heading"><h2>메모리</h2><span>가용 메모리 기준</span></div>
         <p class="metric-value"><span id="memory-value">—</span><span class="unit">%</span></p>
         <progress id="memory-bar" max="100" value="0" aria-label="메모리 사용률"></progress>
         <p class="card-description" id="memory-capacity">사용 — / 전체 —</p>
       </article>
-      <article class="card">
+      <article class="card" data-metric="filesystem">
         <div class="card-heading"><h2>파일시스템</h2><span id="filesystem-mount">/</span></div>
         <p class="metric-value"><span id="filesystem-value">—</span><span class="unit">%</span></p>
         <progress id="filesystem-bar" max="100" value="0" aria-label="파일시스템 사용률"></progress>
         <p class="card-description" id="filesystem-capacity">사용 — / 전체 —</p>
       </article>
+    </section>
+
+    <section class="panel trend-panel" aria-labelledby="trend-title">
+      <div class="panel-heading">
+        <div><p class="eyebrow">PERFORMANCE</p><h2 id="trend-title">CPU 사용률</h2></div>
+        <div class="range-control"><label for="history-range">조회 구간</label><select id="history-range"><option value="5">최근 5분</option><option value="15">최근 15분</option><option value="60">최근 1시간</option></select></div>
+      </div>
+      <div class="chart-top"><span>사용률 (%)</span><span>100%</span></div>
+      <div class="chart-wrap"><svg id="trend-chart" viewBox="0 0 1000 260" preserveAspectRatio="none" role="img" aria-label="CPU 사용률 이력"></svg><p id="chart-empty" class="chart-empty">이력을 조회하고 있습니다.</p></div>
+      <div class="chart-axis"><span id="chart-start">—</span><span>0% · <span id="chart-end">—</span></span></div>
+      <div class="chart-summary"><div><span>현재</span><strong id="trend-current">—</strong></div><div><span>구간 평균</span><strong id="trend-average">—</strong></div><div><span>구간 최고</span><strong id="trend-max">—</strong></div><p id="history-state" role="status">DB에 저장된 수집 이력 · 10초마다 갱신</p></div>
     </section>
 
     <section class="panel" aria-labelledby="filesystem-title">
@@ -65,7 +76,7 @@
       <div><span class="detail-label">백엔드 수신</span><strong id="received-at">—</strong><span class="detail-hint">한국 시간 · KST</span></div>
       <div><span class="detail-label">화면 자동 갱신</span><strong>10초마다</strong><span class="detail-hint" id="checked-at">마지막 조회 —</span></div>
     </section>
-    <footer>수집 지표는 DB에 보관하며, 이 화면에는 서버별 최신값을 표시합니다.</footer>
+    <footer>카드를 선택하면 자원별 추이를 확인할 수 있습니다. 파일시스템 그래프는 용량 사용률입니다.</footer>
   </main>
 </body>
 </html>

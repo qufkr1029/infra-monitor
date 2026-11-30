@@ -32,6 +32,16 @@ public interface MetricsRepository extends JpaRepository<ServerMetric, Long> {
             """)
     Optional<ServerMetric> findLatestForHost(@Param("hostId") String hostId);
 
+    @Query("""
+            select distinct metric from ServerMetric metric
+            left join fetch metric.filesystems
+            where metric.hostId = :hostId
+              and metric.collectedAt >= :since and metric.collectedAt <= :until
+            order by metric.collectedAt
+            """)
+    List<ServerMetric> findHistory(@Param("hostId") String hostId,
+                                   @Param("since") Instant since, @Param("until") Instant until);
+
     @Query(value = "SELECT 1", nativeQuery = true)
     int checkConnection();
 }
