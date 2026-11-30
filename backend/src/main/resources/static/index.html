@@ -58,11 +58,11 @@
     <section class="panel trend-panel" aria-labelledby="trend-title">
       <div class="panel-heading">
         <div><p class="eyebrow">PERFORMANCE</p><h2 id="trend-title">CPU 사용률</h2></div>
-        <div class="range-control"><label for="history-range">조회 구간</label><select id="history-range"><option value="5">최근 5분</option><option value="15">최근 15분</option><option value="60">최근 1시간</option></select></div>
+        <div class="range-control"><label for="history-range">조회 구간</label><select id="history-range"><option value="1">최근 1분</option><option value="5" selected>최근 5분</option><option value="10">최근 10분</option><option value="30">최근 30분</option><option value="60">최근 1시간</option><option value="180">최근 3시간</option><option value="360">최근 6시간</option><option value="720">최근 12시간</option><option value="1440">최근 24시간</option></select></div>
       </div>
-      <div class="chart-top"><span>사용률 (%)</span><span>100%</span></div>
-      <div class="chart-wrap"><svg id="trend-chart" viewBox="0 0 1000 260" preserveAspectRatio="none" role="img" aria-label="CPU 사용률 이력"></svg><p id="chart-empty" class="chart-empty">이력을 조회하고 있습니다.</p></div>
-      <div class="chart-axis"><span id="chart-start">—</span><span>0% · <span id="chart-end">—</span></span></div>
+      <div class="chart-top"><span>사용률 (%)</span><span>시간 · KST</span></div>
+      <div class="chart-plot"><div class="chart-y-axis" aria-label="사용률 축"><span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span></div><div class="chart-wrap"><svg id="trend-chart" viewBox="0 0 1000 260" preserveAspectRatio="none" role="img" aria-label="CPU 사용률 이력"></svg><p id="chart-empty" class="chart-empty">이력을 조회하고 있습니다.</p></div></div>
+      <div class="chart-axis" id="chart-x-axis" aria-label="시간 축"></div>
       <div class="chart-summary"><div><span>현재</span><strong id="trend-current">—</strong></div><div><span>구간 평균</span><strong id="trend-average">—</strong></div><div><span>구간 최고</span><strong id="trend-max">—</strong></div><p id="history-state" role="status">DB에 저장된 수집 이력 · 10초마다 갱신</p></div>
     </section>
 

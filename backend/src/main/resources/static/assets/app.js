@@ -8,6 +8,9 @@
     timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   });
+  const axisTimeFormat = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
   let snapshots = [];
   let selectedHost = "";
   let lastError = "";
@@ -49,7 +52,7 @@
       svg.append(element);
       return element;
     };
-    for (let i = 0; i <= 10; i++) create("line", { x1: i * 100, x2: i * 100, y1: 0, y2: 260, class: "chart-grid" });
+    for (let i = 0; i <= 4; i++) create("line", { x1: i * 250, x2: i * 250, y1: 0, y2: 260, class: "chart-grid" });
     for (let i = 0; i <= 4; i++) create("line", { x1: 0, x2: 1000, y1: i * 65, y2: i * 65, class: "chart-grid" });
     // Missing collections remain gaps instead of suggesting continuous measurements.
     const groups = [];
@@ -65,8 +68,15 @@
       if (coords.length === 1) create("circle", { cx: coords[0][0], cy: coords[0][1], r: 3, class: "chart-point" });
     }
     $("chart-empty").hidden = points.length > 0;
-    $("chart-start").textContent = timeLabel(start);
-    $("chart-end").textContent = timeLabel(end);
+    const axis = $("chart-x-axis");
+    axis.replaceChildren();
+    for (let i = 0; i <= 4; i++) {
+      const tick = document.createElement("span");
+      const time = start + (end - start) * i / 4;
+      tick.textContent = axisTimeFormat.format(time);
+      tick.title = timeLabel(time);
+      axis.append(tick);
+    }
     $("trend-current").textContent = `${percent(currentSnapshot() ? historyValue(currentSnapshot()) : undefined)}%`;
     $("trend-average").textContent = points.length ? `${percent(points.reduce((sum, point) => sum + point.value, 0) / points.length)}%` : "—";
     $("trend-max").textContent = points.length ? `${percent(Math.max(...points.map(point => point.value)))}%` : "—";

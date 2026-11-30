@@ -142,3 +142,18 @@ main { max-width: 1440px; }
   .unit { font-size: .8rem; margin-left: 2px; }
   .card-description { font-size: .7rem; }
 }
+.chart-plot { display: grid; grid-template-columns: 46px minmax(0, 1fr); }
+.chart-y-axis { display: flex; flex-direction: column; justify-content: space-between; padding: 0 8px 0 0; text-align: right; font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart-y-axis span { line-height: 1; transform: translateY(-50%); }
+.chart-y-axis span:last-child { transform: translateY(50%); }
+.chart-axis { position: relative; height: 20px; margin-left: 46px; font-variant-numeric: tabular-nums; }
+.chart-axis span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+.chart-axis span:nth-child(1) { left: 0; transform: none; }
+.chart-axis span:nth-child(2) { left: 25%; }
+.chart-axis span:nth-child(3) { left: 50%; }
+.chart-axis span:nth-child(4) { left: 75%; }
+.chart-axis span:nth-child(5) { right: 0; transform: none; }
+@media (max-width: 600px) {
+  .chart-axis { font-size: .65rem; }
+  .chart-axis span:nth-child(2), .chart-axis span:nth-child(4) { display: none; }
+}

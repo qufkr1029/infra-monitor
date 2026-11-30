@@ -49,8 +49,8 @@ public class MetricsController {
     @GetMapping("/metrics/history/{hostId}")
     public List<MetricsSnapshot> history(@PathVariable String hostId,
                                         @RequestParam(defaultValue = "5") int minutes) {
-        if (minutes != 5 && minutes != 15 && minutes != 60) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Minutes must be 5, 15 or 60");
+        if (!List.of(1, 5, 10, 30, 60, 180, 360, 720, 1440).contains(minutes)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Minutes must be 1, 5, 10, 30, 60, 180, 360, 720 or 1440");
         }
         return service.findHistory(hostId, minutes);
     }
