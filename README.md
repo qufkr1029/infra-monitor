@@ -11,7 +11,7 @@ Python 수집기가 10초마다 지표를 콘솔·파일에 기록하고 Spring 
 - `backend/src/main/resources/static/`: HTML·CSS·JavaScript 모니터링 화면. 별도 프런트엔드 빌드나 외부 CDN 없음
 - `docker-compose.yml`: 백엔드·수집기 실행. 호스트에 공개하는 포트는 없습니다.
 - `Jenkinsfile`: 기존 통합 배포, 전환 완료 전까지 유지
-- `Jenkinsfile.backend`, `Jenkinsfile.collector`: 서비스별 독립 빌드·배포, 현재 수동 실행용
+- `Jenkinsfile.backend`, `Jenkinsfile.collector`: 서비스별 독립 빌드·배포, main 웹훅과 수동 실행 지원
 
 수집기는 Compose 내부 주소 `http://backend:8080/api/metrics`로 전송합니다.
 백엔드는 기본 네트워크와 기존 `npm-network`에 함께 연결합니다. 수집기는 기본 네트워크만 사용합니다.
@@ -86,13 +86,23 @@ Compose 파일은 작업별로 `docker-compose.backend.yml`, `docker-compose.col
    이 push도 기존 방식으로 전체 배포될 수 있으므로 서비스별 검증과 구분합니다.
 2. 같은 저장소·`*/main`을 사용하는 Jenkins Pipeline 작업 두 개를 생성하고,
    Script Path를 각각 `Jenkinsfile.backend`, `Jenkinsfile.collector`로 지정합니다.
-   초기 검증용 작업에는 자동 트리거를 설정하지 않습니다.
+   Jenkinsfile의 트리거는 해당 파일로 작업을 실행할 때 등록됩니다.
 3. 기존 통합 작업이 실행 중이지 않은 상태에서 새 작업을 하나씩 수동 실행합니다.
    대상 서비스의 컨테이너만 교체되고 다른 서비스의 컨테이너 ID·시작 시각은 유지되는지 확인합니다.
    `ps` 출력만으로 지표 수신 성공을 보장하지 않으므로 화면의 새 지표도 확인합니다.
-4. 수동 검증 후 기존 통합 작업의 자동 트리거를 끄고 새 작업의 자동 배포를 설정합니다.
-   변경 경로별 실행 조건과 웹훅 연결은 후속 단계이며 현재 Jenkinsfile에는 포함하지 않습니다.
+4. 기존 통합 작업을 비활성화한 상태에서 자동 배포용 Jenkinsfile을 반영합니다.
+   새 작업을 각각 한 번 수동 실행하면 Generic Webhook Trigger가 등록됩니다.
+   두 작업 모두 기존 `infra-monitor-webhook-token` Credentials를 사용하므로 GitHub의 기존
+   웹훅 주소를 유지합니다. 등록 전에는 push만으로 새 작업이 실행되지 않습니다.
    기존 통합 작업과 새 작업은 동시에 실행하지 않습니다.
+
+main push는 두 작업을 호출하지만 각 작업은 마지막 성공 빌드 커밋과 현재 HEAD를 비교하여
+해당 서비스 경로(`backend/` 또는 `collector/`), 해당 Jenkinsfile, `docker-compose.yml` 변경 시에만
+이미지 빌드·배포를 실행합니다. 공용 Compose 변경은 두 서비스를 모두 배포합니다.
+문서만 변경되면 Checkout·변경 확인까지만 실행하고 빌드·배포는 생략합니다.
+이전 성공 빌드가 없으면 배포하며, Build Now로 수동 실행하면 변경이 없어도 배포합니다.
+변경 확인이 실패하면 작업을 실패 처리합니다. 이전 배포가 실패한 변경도 다음 빌드에서
+마지막 성공 커밋과 다시 비교하므로 배포 대상에 포함됩니다.
 
 각 작업은 `disableConcurrentBuilds()`로 같은 서비스의 중복 빌드·배포를 막습니다.
 서비스별 배포는 서로 다른 이미지와 Compose 복사본을 사용합니다.

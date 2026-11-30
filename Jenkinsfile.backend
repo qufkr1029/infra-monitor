@@ -6,6 +6,20 @@ pipeline {
         skipDefaultCheckout()
     }
 
+    triggers {
+        GenericTrigger(
+            genericVariables: [
+                [key: 'ref', value: '$.ref']
+            ],
+            tokenCredentialId: 'infra-monitor-webhook-token',
+            causeString: 'Triggered by GitHub push to $ref',
+            regexpFilterText: '$ref',
+            regexpFilterExpression: '^refs/heads/main$',
+            printContributedVariables: false,
+            printPostContent: false
+        )
+    }
+
     environment {
         DEPLOY_DIR = '/home/ubuntu/docker/projects/infra-monitor'
     }
@@ -17,13 +31,42 @@ pipeline {
             }
         }
 
+        stage('Check Changes') {
+            steps {
+                script {
+                    if (!env.GIT_PREVIOUS_SUCCESSFUL_COMMIT) {
+                        env.SERVICE_CHANGED = 'true'
+                    } else {
+                        def changedFiles = sh(
+                            script: 'git diff --name-only "$GIT_PREVIOUS_SUCCESSFUL_COMMIT" HEAD -- backend/ Jenkinsfile.backend docker-compose.yml',
+                            returnStdout: true
+                        ).trim()
+                        env.SERVICE_CHANGED = changedFiles ? 'true' : 'false'
+                    }
+                    echo "Service changes: ${env.SERVICE_CHANGED}; manual builds always deploy."
+                }
+            }
+        }
+
         stage('Build Backend Image') {
+            when {
+                anyOf {
+                    triggeredBy 'UserIdCause'
+                    expression { env.SERVICE_CHANGED == 'true' }
+                }
+            }
             steps {
                 sh 'docker build -t infra-monitor-backend:latest ./backend'
             }
         }
 
         stage('Deploy Backend') {
+            when {
+                anyOf {
+                    triggeredBy 'UserIdCause'
+                    expression { env.SERVICE_CHANGED == 'true' }
+                }
+            }
             steps {
                 sh '''
                     set -eu
