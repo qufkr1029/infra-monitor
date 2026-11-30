@@ -1,11 +1,16 @@
-package com.inframonitor.metrics;
-
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.dao.DataIntegrityViolationException;
+package com.inframonitor.metrics.application;
 
 import java.util.List;
 import java.util.Optional;
+
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.inframonitor.metrics.api.MetricsRequest;
+import com.inframonitor.metrics.api.MetricsResponse;
+import com.inframonitor.metrics.domain.ServerMetric;
+import com.inframonitor.metrics.persistence.MetricsRepository;
 
 @Service
 public class MetricsService {
@@ -19,7 +24,7 @@ public class MetricsService {
 
     public void accept(MetricsRequest metrics) {
         try {
-            writer.insert(metrics);
+            writer.insert(MetricsMapper.toData(metrics));
         } catch (DataIntegrityViolationException error) {
             // Check after the write transaction rolls back, including concurrent duplicates.
             if (!repository.existsByHostIdAndCollectedAt(metrics.hostId(),
@@ -30,23 +35,20 @@ public class MetricsService {
     }
 
     @Transactional(readOnly = true)
-    public List<MetricsSnapshot> findAll() {
-        return repository.findLatestForAllHosts().stream().map(ServerMetric::toSnapshot).toList();
+    public List<MetricsResponse> findLatestForAllHosts() {
+        return repository.findLatestForAllHosts().stream().map(MetricsMapper::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
-    public Optional<MetricsSnapshot> findByHostId(String hostId) {
-        return repository.findLatestForHost(hostId).map(ServerMetric::toSnapshot);
+    public Optional<MetricsResponse> findLatestForHost(String hostId) {
+        return repository.findLatestForHost(hostId).map(MetricsMapper::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public List<MetricsSnapshot> findHistory(String hostId, int minutes) {
+    public List<MetricsResponse> findHistory(String hostId, int minutes) {
         var until = java.time.Instant.now();
         return repository.findHistory(hostId, until.minusSeconds(minutes * 60L), until)
-                .stream().map(ServerMetric::toSnapshot).toList();
+                .stream().map(MetricsMapper::toResponse).toList();
     }
 
-    public void checkConnection() {
-        repository.checkConnection();
-    }
 }

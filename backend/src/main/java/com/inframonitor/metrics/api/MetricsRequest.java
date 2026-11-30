@@ -1,7 +1,10 @@
-package com.inframonitor.metrics;
+package com.inframonitor.metrics.api;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.Instant;
+import java.util.List;
+
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
@@ -12,9 +15,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
-
-import java.time.Instant;
-import java.util.List;
 
 public record MetricsRequest(
         @JsonProperty("host_id") @NotBlank @Size(max = 255) String hostId,

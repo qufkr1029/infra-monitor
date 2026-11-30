@@ -6,7 +6,7 @@ Python 수집기가 10초마다 지표를 콘솔·파일에 기록하고 Spring 
 
 ## 구성
 
-- `collector/`: Python 3.15, 표준 라이브러리 기반 수집·파일 기록·HTTP 전송
+- `collector/`: Python 3.15, 표준 라이브러리 기반 수집·파일 기록·HTTP 전송. 실행·설정·측정·전송·로그 모듈로 분리
 - `backend/`: Java 25, Spring Boot 4.2.0, Gradle 9.8.0, Spring Data JPA + Hibernate, Spring Web MVC·Validation, PostgreSQL
 - `backend/src/main/resources/static/`: HTML·CSS·JavaScript 모니터링 화면. 별도 프런트엔드 빌드나 외부 CDN 없음
 - `docker-compose.yml`: 백엔드·수집기 실행. 호스트에 공개하는 포트는 없습니다.
@@ -201,7 +201,19 @@ PostgreSQL 시간 정밀도에 맞춰 수집·수신 시각은 마이크로초 �
 최신값 조회에는 서버별 가장 최근 수집 시각의 지표만 반영합니다.
 수집·수신 시각은 `TIMESTAMPTZ`, 용량은 `BIGINT` 바이트로 저장합니다.
 
-DB의 지표는 자동 삭제하지 않습니다. 보관 기간 정책은 후속 단계입니다. 화면에서는 최근 최대 24시간의 이력을 조회합니다.
+DB 지표는 기본 7일 보관합니다. 백엔드 스케줄러가 매시간 정각에 실행되며,
+실행 시작 시각에서 7일보다 오래된 `collected_at` 지표를 오래된 순서로 1,000건씩 연속 삭제합니다.
+각 배치는 별도 트랜잭션으로 파일시스템 지표와 서버 지표를 함께 삭제합니다.
+삭제 도중 오류가 나면 해당 배치만 롤백하고 로그를 남기며, 다음 정기 실행에서 다시 시도합니다.
+다른 작업이 잠근 행은 건너뛰고 다음 실행에서 처리합니다.
+따라서 평상시 보관 기간은 약 7일~7일 1시간이며, 수집이 중단된 서버의 마지막 지표도 기간이 지나면 삭제됩니다.
+화면에서는 최근 최대 24시간의 이력을 조회합니다.
+
+배포 폴더 `.env`에서 `METRICS_RETENTION_ENABLED`(기본 `true`), `METRICS_RETENTION_DAYS`(기본 `7`),
+`METRICS_RETENTION_BATCH_SIZE`(기본 `1000`, 허용 `1~10000`),
+`METRICS_RETENTION_CRON`(기본 `"0 0 * * * *"`, UTC 기준 Spring 6필드 cron)을 설정할 수 있습니다.
+변경 후 `docker compose up -d`로 적용합니다. DB 보관 정책은 수집기 로그 파일에 적용되지 않습니다.
+삭제된 공간은 PostgreSQL autovacuum을 통해 재사용되며, 디스크 파일 크기가 즉시 줄어드는 것은 아닙니다.
 `docs/schema.sql`은 엔티티 기준의 참고용 PostgreSQL DDL과 코멘트입니다. 엔티티 변경 시 함께 갱신합니다.
 이 파일은 실행 리소스 밖에 있으며 JAR·Docker 이미지에 포함하지 않습니다.
 `spring.sql.init.mode=never`로 SQL 파일 초기화도 비활성화했습니다. 애플리케이션 어디에서도 이 파일을 읽거나 실행하지 않습니다.
@@ -336,3 +348,11 @@ CPU는 `vmstat 10`의 첫 행(부팅 이후 평균)을 제외하고, 이후 행�
 기준 문서: [Linux /proc](https://www.kernel.org/doc/html/latest/filesystems/proc.html),
 [Docker Compose 서비스 설정](https://docs.docker.com/reference/compose-file/services/).
 DB 초기화: [Spring Boot 공식 문서](https://docs.spring.io/spring-boot/how-to/data-initialization.html).
+
+## 개발 구조와 검증
+
+[아키텍처](docs/architecture.md)와 [코드 컨벤션](docs/conventions.md)을 기준으로 개발합니다.
+기존 코드도 같은 규칙으로 리팩터링합니다.
+
+검증은 [코드 컨벤션의 검증 명령](docs/conventions.md#검증-명령)을 참고합니다.
+변경한 영역의 빌드 또는 문법 검사만 수행합니다.

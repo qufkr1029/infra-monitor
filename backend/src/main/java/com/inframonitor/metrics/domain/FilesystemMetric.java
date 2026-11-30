@@ -1,13 +1,9 @@
-package com.inframonitor.metrics;
+package com.inframonitor.metrics.domain;
 
-import org.hibernate.annotations.Check;
-import org.hibernate.annotations.Comment;
-import org.hibernate.annotations.OnDelete;
-import org.hibernate.annotations.OnDeleteAction;
-import jakarta.persistence.ForeignKey;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -15,6 +11,10 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.annotations.Check;
+import org.hibernate.annotations.Comment;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 @Entity
 @Comment("수집 시점별 파일시스템 사용량")
@@ -53,7 +53,7 @@ public class FilesystemMetric {
 
     protected FilesystemMetric() {}
 
-    FilesystemMetric(ServerMetric metric, int position, MetricsRequest.Filesystem filesystem) {
+    FilesystemMetric(ServerMetric metric, int position, MetricsData.Filesystem filesystem) {
         this.metric = metric;
         this.position = position;
         mountpoint = filesystem.mountpoint();
@@ -63,7 +63,7 @@ public class FilesystemMetric {
         usedPercent = filesystem.usedPercent();
     }
 
-    MetricsRequest.Filesystem toMetric() {
-        return new MetricsRequest.Filesystem(mountpoint, totalBytes, usedBytes, availableBytes, usedPercent);
+    MetricsData.Filesystem toMetric() {
+        return new MetricsData.Filesystem(mountpoint, totalBytes, usedBytes, availableBytes, usedPercent);
     }
 }

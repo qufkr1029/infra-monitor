@@ -1,4 +1,9 @@
-package com.inframonitor.metrics;
+package com.inframonitor.metrics.domain;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -6,25 +11,20 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
-
 import org.hibernate.annotations.Check;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Comment;
-import jakarta.persistence.Index;
-
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.List;
 
 @Entity
 @Comment("서버별 CPU·메모리 수집 이력")
 @Check(name = "ck_server_metrics_values", constraints = "cpu_used_percent BETWEEN 0 AND 100 AND memory_total_bytes > 0 AND memory_used_bytes >= 0 AND memory_available_bytes >= 0 AND memory_used_percent BETWEEN 0 AND 100 AND memory_used_bytes <= memory_total_bytes AND memory_available_bytes <= memory_total_bytes - memory_used_bytes")
-@Table(name = "server_metrics", indexes =
-        @Index(name = "ux_server_metrics_host_collected", columnList = "host_id, collected_at DESC", unique = true))
+@Table(name = "server_metrics", indexes = {
+        @Index(name = "ux_server_metrics_host_collected", columnList = "host_id, collected_at DESC", unique = true),
+        @Index(name = "ix_server_metrics_collected_id", columnList = "collected_at, id")})
 public class ServerMetric {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -63,7 +63,7 @@ public class ServerMetric {
 
     protected ServerMetric() {}
 
-    public ServerMetric(MetricsRequest request) {
+    public ServerMetric(MetricsData request) {
         hostId = request.hostId();
         collectedAt = storageTimestamp(request.collectedAt());
         receivedAt = storageTimestamp(Instant.now());
@@ -77,14 +77,18 @@ public class ServerMetric {
         }
     }
 
-    static Instant storageTimestamp(Instant timestamp) {
+    public static Instant storageTimestamp(Instant timestamp) {
         return timestamp.truncatedTo(ChronoUnit.MICROS);
     }
 
-    MetricsSnapshot toSnapshot() {
-        return new MetricsSnapshot(new MetricsRequest(hostId, collectedAt,
-                new MetricsRequest.Cpu(cpuUsedPercent),
-                new MetricsRequest.Memory(memoryTotalBytes, memoryAvailableBytes, memoryUsedBytes, memoryUsedPercent),
-                filesystems.stream().map(FilesystemMetric::toMetric).toList()), receivedAt);
+    public Instant getReceivedAt() {
+        return receivedAt;
+    }
+
+    public MetricsData toData() {
+        return new MetricsData(hostId, collectedAt,
+                new MetricsData.Cpu(cpuUsedPercent),
+                new MetricsData.Memory(memoryTotalBytes, memoryAvailableBytes, memoryUsedBytes, memoryUsedPercent),
+                filesystems.stream().map(FilesystemMetric::toMetric).toList());
     }
 }
