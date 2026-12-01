@@ -123,7 +123,7 @@
 - 화면 문법: `Get-Content -Raw 파일.js | node --input-type=module --check` (PowerShell)
 - 수집기 문법: `python -m compileall -q collector`
 - Compose(백엔드): `docker compose --project-directory . -f deploy/compose.backend.yml config --quiet`
-- Compose(수집기): `COLLECTOR_IMAGE`에 이미지 태그 지정 후 `docker compose -f deploy/compose.collector.yml config --quiet`
+- Compose(수집기): `docker compose -f deploy/compose.collector.yml config --quiet`
 - 문서: 내용·링크 확인, 빌드 생략
 - 사전 조건: 검증별 실행 도구 설치
 - 검증 결과: 문법·빌드·동작 구분

@@ -3,7 +3,7 @@ name: infra-monitor-collector
 services:
   collector:
     container_name: infra-monitor-collector
-    image: ${COLLECTOR_IMAGE:?Set COLLECTOR_IMAGE to the transferred image tag}
+    image: infra-monitor-collector:latest
     restart: unless-stopped
     environment:
       COLLECTION_INTERVAL_SECONDS: ${COLLECTION_INTERVAL_SECONDS:-10}

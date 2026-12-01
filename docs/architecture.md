@@ -20,7 +20,7 @@
 - 실행 설정: `deploy/compose.backend.yml`(백엔드), `deploy/compose.collector.yml`(A·B서버 공통 수집기)
 - 자동 배포: main 웹훅 수신 후 마지막 성공 커밋과 서비스 관련 경로 비교, 수동 실행은 항상 배포
 - Compose 프로젝트·네트워크 유지, 작업별 Compose 복사본으로 파일 덮어쓰기 충돌 방지
-- B서버 수집기: Jenkins에서 커밋 태그 이미지·전용 Compose를 SSH Pipeline Steps로 전송 후 load·교체
+- B서버 수집기: Jenkins에서 latest 태그 이미지·전용 Compose를 SSH Pipeline Steps로 전송 후 load·교체
 - 수집기 전송: A·B서버 모두 NPM HTTPS 주소 사용, A서버 프로젝트는 기존 `infra-monitor`, B서버는 `infra-monitor-collector`
 - 이미지 정리: 교체 명령 성공 후 해당 서비스의 이전 이미지 제거, 현재·사용 중 이미지와 빌드 캐시는 유지
 - DB: 외부 PostgreSQL

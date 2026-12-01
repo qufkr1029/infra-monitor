@@ -59,7 +59,7 @@ Gradle 캐시는 이미지의 기본 볼륨 경로 대신 `/opt/gradle-cache`에
 - A·B서버 수집기: `/home/ubuntu/docker/projects/infra-monitor/compose.collector.yml`
 
 백엔드 작업은 `deploy/compose.backend.yml`만 복사합니다.
-수집기 작업은 `deploy/compose.collector.yml`에 이번 이미지 태그를 기록해 A·B서버에 배포합니다.
+수집기 작업은 `deploy/compose.collector.yml`을 A·B서버에 배포합니다.
 서버의 배포 폴더와 기존 `.env` 위치는 유지합니다.
 A서버 수집기는 `-p infra-monitor`를 지정해 기존 프로젝트의 컨테이너를 이어서 교체합니다.
 백엔드도 프로젝트 `infra-monitor`를 유지하며, B서버 수집기 프로젝트는 `infra-monitor-collector`입니다.
@@ -300,11 +300,10 @@ B서버 배포 경로는 `/home/ubuntu/docker/projects/infra-monitor`입니다.
 
 배포 순서:
 
-1. 커밋 ID 태그와 `latest` 태그로 수집기 이미지를 한 번 빌드합니다.
+1. `latest` 태그로 수집기 이미지를 한 번 빌드합니다.
 2. 기존 A서버 수집기를 교체합니다. A서버 백엔드는 교체하지 않습니다.
 3. 이미지를 `docker save`로 파일에 내보냅니다.
-4. `deploy/compose.collector.yml`의 `COLLECTOR_IMAGE`를 이번 커밋의 이미지 이름으로 치환해
-   `compose.collector.yml`을 생성해 A서버 배포에도 사용합니다. B서버에 별도의 `.env` 파일을 만들지 않습니다.
+4. A서버와 동일한 수집기 Compose를 전송 대상으로 사용합니다.
 5. SSH 플러그인으로 두 파일을 B서버의 `/tmp` 임시 폴더에 전송합니다.
    파일 전송이 끝난 뒤 `docker load`를 실행하며, 이미지 등록 완료까지 기다립니다.
    Compose는 배포 루트의 `compose.collector.yml`로 복사해 실행합니다.
@@ -316,8 +315,6 @@ B서버 배포 경로는 `/home/ubuntu/docker/projects/infra-monitor`입니다.
 B서버의 기본 프로젝트 이름은 `infra-monitor-collector`입니다. 로그 파일용 볼륨은 사용하지 않습니다.
 전송 목적지는 Compose에 HTTPS 주소로 직접 지정합니다.
 수집 간격은 기본 10초이며 환경변수 `COLLECTION_INTERVAL_SECONDS`로 변경할 수 있습니다.
-수동으로 원본 Compose를 사용할 때는 필수 환경변수 `COLLECTOR_IMAGE`에 로드한 이미지 태그를 지정합니다.
-Jenkins가 만든 버전별 Compose에는 이미지 태그가 직접 기록되므로 추가 설정 없이 실행할 수 있습니다.
 
 B서버 배포 단계 전체 제한 시간은 20분이고 SSH 연결·소켓 제한 시간은 60초입니다.
 명령·전송 실패 시 작업은 실패하며 다음 교체 명령을 진행하지 않습니다.
@@ -353,8 +350,8 @@ docker build -t infra-monitor-collector:latest ./collector
 docker build -t infra-monitor-backend:latest ./backend
 # 위 PostgreSQL 설정 절차에 따라 .env 준비
 docker compose --project-directory . -f deploy/compose.backend.yml up -d backend
-COLLECTOR_IMAGE=infra-monitor-collector:latest docker compose --project-directory . -p infra-monitor -f deploy/compose.collector.yml up -d collector
-COLLECTOR_IMAGE=infra-monitor-collector:latest docker compose --project-directory . -p infra-monitor -f deploy/compose.collector.yml logs -f --tail=10 collector
+docker compose --project-directory . -p infra-monitor -f deploy/compose.collector.yml up -d collector
+docker compose --project-directory . -p infra-monitor -f deploy/compose.collector.yml logs -f --tail=10 collector
 ```
 
 백엔드만 로컬에서 개발할 때는 JDK 25를 준비합니다. 기본 DB 접속값은 `application.properties`를 사용합니다.

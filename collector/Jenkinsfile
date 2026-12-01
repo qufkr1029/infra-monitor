@@ -31,8 +31,6 @@ pipeline {
                 script {
                     def scmVars = checkout scm
                     env.GIT_PREVIOUS_SUCCESSFUL_COMMIT = scmVars.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: ''
-                    env.GIT_COMMIT = scmVars.GIT_COMMIT
-                    env.COLLECTOR_IMAGE = "infra-monitor-collector:${scmVars.GIT_COMMIT}"
                 }
             }
         }
@@ -87,7 +85,7 @@ pipeline {
                         }
                     }
                 }
-                sh 'docker build -t "$COLLECTOR_IMAGE" -t infra-monitor-collector:latest ./collector'
+                sh 'docker build -t infra-monitor-collector:latest ./collector'
             }
         }
 
@@ -99,14 +97,10 @@ pipeline {
                 }
             }
             steps {
-                script {
-                    writeFile file: 'compose.collector.yml', text: readFile('deploy/compose.collector.yml')
-                        .replace('${COLLECTOR_IMAGE:?Set COLLECTOR_IMAGE to the transferred image tag}', env.COLLECTOR_IMAGE)
-                }
                 sh '''
                     set -eu
                     mkdir -p "$DEPLOY_DIR"
-                    cp compose.collector.yml "$DEPLOY_DIR/compose.collector.yml"
+                    cp deploy/compose.collector.yml "$DEPLOY_DIR/compose.collector.yml"
                     chown "${A_DEPLOY_OWNER:-1001:1001}" "$DEPLOY_DIR/compose.collector.yml"
                     cd "$DEPLOY_DIR"
                     docker compose -p infra-monitor -f compose.collector.yml config --quiet
@@ -156,9 +150,9 @@ pipeline {
                                 timeoutSec: 60
                             ]
                             def transferDir = sshCommand(remote: remote, command: 'mktemp -d /tmp/infra-monitor-collector.XXXXXXXX').trim()
-                            sh 'docker save -o collector-image.tar "$COLLECTOR_IMAGE"'
+                            sh 'docker save -o collector-image.tar infra-monitor-collector:latest'
                             sshPut remote: remote, from: 'collector-image.tar', into: transferDir
-                            sshPut remote: remote, from: 'compose.collector.yml', into: transferDir
+                            sshPut remote: remote, from: 'deploy/compose.collector.yml', into: transferDir
                             sshCommand remote: remote, command: """
                                 set -eu
                                 cd '${transferDir}'
@@ -175,7 +169,7 @@ pipeline {
                                 fi
                                 docker compose -f compose.collector.yml up -d --no-deps --no-build --pull never --force-recreate collector
                                 docker compose -f compose.collector.yml ps collector
-                                current_image=\$(docker image inspect --format '{{.Id}}' "${env.COLLECTOR_IMAGE}")
+                                current_image=\$(docker image inspect --format '{{.Id}}' "infra-monitor-collector:latest")
                                 docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' infra-monitor-collector |
                                 while read -r reference image_id; do
                                     if [ "\$image_id" != "\$current_image" ]; then
@@ -192,7 +186,7 @@ pipeline {
             }
             post {
                 always {
-                    sh 'rm -f collector-image.tar compose.collector.yml'
+                    sh 'rm -f collector-image.tar'
                 }
             }
         }
