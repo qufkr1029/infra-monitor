@@ -42,7 +42,7 @@ pipeline {
                         env.SERVICE_CHANGED = 'true'
                     } else {
                         def changedFiles = sh(
-                            script: 'git diff --name-only "$GIT_PREVIOUS_SUCCESSFUL_COMMIT" HEAD -- backend/ deploy/compose.total.yml',
+                            script: 'git diff --name-only "$GIT_PREVIOUS_SUCCESSFUL_COMMIT" HEAD -- backend/ deploy/compose.backend.yml',
                             returnStdout: true
                         ).trim()
                         env.SERVICE_CHANGED = changedFiles ? 'true' : 'false'
@@ -75,16 +75,17 @@ pipeline {
                 sh '''
                     set -eu
                     mkdir -p "$DEPLOY_DIR"
-                    cp deploy/compose.total.yml "$DEPLOY_DIR/docker-compose.backend.yml"
+                    cp deploy/compose.backend.yml "$DEPLOY_DIR/compose.backend.yml"
+                    chown "${A_DEPLOY_OWNER:-1001:1001}" "$DEPLOY_DIR/compose.backend.yml"
                     cd "$DEPLOY_DIR"
-                    docker compose -f docker-compose.backend.yml config --quiet
-                    previous_container=$(docker compose -f docker-compose.backend.yml ps -aq backend)
+                    docker compose -f compose.backend.yml config --quiet
+                    previous_container=$(docker compose -f compose.backend.yml ps -aq backend)
                     previous_image=""
                     if [ -n "$previous_container" ]; then
                         previous_image=$(docker inspect --format '{{.Image}}' "$previous_container")
                     fi
-                    docker compose -f docker-compose.backend.yml up -d --no-deps --no-build --force-recreate backend
-                    docker compose -f docker-compose.backend.yml ps backend
+                    docker compose -f compose.backend.yml up -d --no-deps --no-build --force-recreate backend
+                    docker compose -f compose.backend.yml ps backend
                     current_image=$(docker image inspect --format '{{.Id}}' "infra-monitor-backend:latest")
                     docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' infra-monitor-backend |
                     while read -r reference image_id; do

@@ -45,7 +45,7 @@ pipeline {
                         env.SERVICE_CHANGED = 'true'
                     } else {
                         def changedFiles = sh(
-                            script: 'git diff --name-only "$GIT_PREVIOUS_SUCCESSFUL_COMMIT" HEAD -- collector/ deploy/compose.total.yml deploy/compose.collector.yml',
+                            script: 'git diff --name-only "$GIT_PREVIOUS_SUCCESSFUL_COMMIT" HEAD -- collector/ deploy/compose.collector.yml',
                             returnStdout: true
                         ).trim()
                         env.SERVICE_CHANGED = changedFiles ? 'true' : 'false'
@@ -99,19 +99,24 @@ pipeline {
                 }
             }
             steps {
+                script {
+                    writeFile file: 'compose.collector.yml', text: readFile('deploy/compose.collector.yml')
+                        .replace('${COLLECTOR_IMAGE:?Set COLLECTOR_IMAGE to the transferred image tag}', env.COLLECTOR_IMAGE)
+                }
                 sh '''
                     set -eu
                     mkdir -p "$DEPLOY_DIR"
-                    cp deploy/compose.total.yml "$DEPLOY_DIR/docker-compose.collector-local.yml"
+                    cp compose.collector.yml "$DEPLOY_DIR/compose.collector.yml"
+                    chown "${A_DEPLOY_OWNER:-1001:1001}" "$DEPLOY_DIR/compose.collector.yml"
                     cd "$DEPLOY_DIR"
-                    docker compose -f docker-compose.collector-local.yml config --quiet
-                    previous_container=$(docker compose -f docker-compose.collector-local.yml ps -aq collector)
+                    docker compose -p infra-monitor -f compose.collector.yml config --quiet
+                    previous_container=$(docker compose -p infra-monitor -f compose.collector.yml ps -aq collector)
                     previous_image=""
                     if [ -n "$previous_container" ]; then
                         previous_image=$(docker inspect --format '{{.Image}}' "$previous_container")
                     fi
-                    docker compose -f docker-compose.collector-local.yml up -d --no-deps --no-build --force-recreate collector
-                    docker compose -f docker-compose.collector-local.yml ps collector
+                    docker compose -p infra-monitor -f compose.collector.yml up -d --no-deps --no-build --force-recreate collector
+                    docker compose -p infra-monitor -f compose.collector.yml ps collector
                     current_image=$(docker image inspect --format '{{.Id}}' "infra-monitor-collector:latest")
                     docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' infra-monitor-collector |
                     while read -r reference image_id; do
@@ -150,25 +155,26 @@ pipeline {
                                 allowAnyHosts: true,
                                 timeoutSec: 60
                             ]
-                            def releaseDir = "${env.DEPLOY_DIR}/releases/${env.GIT_COMMIT}-${env.BUILD_NUMBER}"
+                            def transferDir = sshCommand(remote: remote, command: 'mktemp -d /tmp/infra-monitor-collector.XXXXXXXX').trim()
                             sh 'docker save -o collector-image.tar "$COLLECTOR_IMAGE"'
-                            writeFile file: 'collector-deploy.yml', text: readFile('deploy/compose.collector.yml')
-                                .replace('${COLLECTOR_IMAGE:?Set COLLECTOR_IMAGE to the transferred image tag}', env.COLLECTOR_IMAGE)
-                            sshCommand remote: remote, command: "mkdir -p '${releaseDir}'"
-                            sshPut remote: remote, from: 'collector-image.tar', into: releaseDir
-                            sshPut remote: remote, from: 'collector-deploy.yml', into: releaseDir
+                            sshPut remote: remote, from: 'collector-image.tar', into: transferDir
+                            sshPut remote: remote, from: 'compose.collector.yml', into: transferDir
                             sshCommand remote: remote, command: """
                                 set -eu
-                                cd '${releaseDir}'
+                                cd '${transferDir}'
+                                trap 'rm -f "${transferDir}/collector-image.tar" "${transferDir}/compose.collector.yml"; rmdir "${transferDir}"' EXIT
+                                mkdir -p '${env.DEPLOY_DIR}'
                                 docker load -i collector-image.tar
-                                docker compose -f collector-deploy.yml config --quiet
-                                previous_container=\$(docker compose -f collector-deploy.yml ps -aq collector)
+                                cp compose.collector.yml '${env.DEPLOY_DIR}/compose.collector.yml'
+                                cd '${env.DEPLOY_DIR}'
+                                docker compose -f compose.collector.yml config --quiet
+                                previous_container=\$(docker compose -f compose.collector.yml ps -aq collector)
                                 previous_image=""
                                 if [ -n "\$previous_container" ]; then
                                     previous_image=\$(docker inspect --format '{{.Image}}' "\$previous_container")
                                 fi
-                                docker compose -f collector-deploy.yml up -d --no-deps --no-build --pull never --force-recreate collector
-                                docker compose -f collector-deploy.yml ps collector
+                                docker compose -f compose.collector.yml up -d --no-deps --no-build --pull never --force-recreate collector
+                                docker compose -f compose.collector.yml ps collector
                                 current_image=\$(docker image inspect --format '{{.Id}}' "${env.COLLECTOR_IMAGE}")
                                 docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' infra-monitor-collector |
                                 while read -r reference image_id; do
@@ -179,7 +185,6 @@ pipeline {
                                 if [ -n "\$previous_image" ] && [ "\$previous_image" != "\$current_image" ] && docker image inspect "\$previous_image" >/dev/null 2>&1; then
                                     docker image rm "\$previous_image" || echo "Image retained (in use or removal failed): \$previous_image"
                                 fi
-                                rm -f collector-image.tar
                             """
                         }
                     }
@@ -187,7 +192,7 @@ pipeline {
             }
             post {
                 always {
-                    sh 'rm -f collector-image.tar collector-deploy.yml'
+                    sh 'rm -f collector-image.tar compose.collector.yml'
                 }
             }
         }
