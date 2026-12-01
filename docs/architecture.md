@@ -16,11 +16,13 @@
 - 화면 제공: 백엔드 정적 파일, ES 모듈 로드
 - 실행: Compose로 수집기·백엔드 운영
 - 배포: Jenkins로 이미지 빌드·배포
-- 독립 배포: 서비스별 Jenkinsfile에서 해당 이미지·컨테이너만 교체
+- 독립 배포: `backend/Jenkinsfile`, `collector/Jenkinsfile`에서 해당 이미지·컨테이너만 교체
+- 실행 설정: `deploy/compose.total.yml`(백엔드·수집기 통합), `deploy/compose.collector.yml`(추가 서버 수집기)
 - 자동 배포: main 웹훅 수신 후 마지막 성공 커밋과 서비스 관련 경로 비교, 수동 실행은 항상 배포
 - Compose 프로젝트·네트워크 유지, 작업별 Compose 복사본으로 파일 덮어쓰기 충돌 방지
 - B서버 수집기: Jenkins에서 커밋 태그 이미지·전용 Compose를 SSH Pipeline Steps로 전송 후 load·교체
 - B서버 전송: NPM HTTPS 주소 사용, 원격 Compose 프로젝트는 `infra-monitor-collector`
+- 이미지 정리: 교체 명령 성공 후 해당 서비스의 이전 이미지 제거, 현재·사용 중 이미지와 빌드 캐시는 유지
 - DB: 외부 PostgreSQL
 
 ## 모듈별 책임

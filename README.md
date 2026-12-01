@@ -9,22 +9,34 @@ Python 수집기가 10초마다 지표를 콘솔에 출력하고 Spring Boot 백
 - `collector/`: Python 3.15, 표준 라이브러리 기반 수집·콘솔 출력·HTTP 전송. 실행·설정·측정·전송 모듈로 분리
 - `backend/`: Java 25, Spring Boot 4.2.0, Gradle 9.8.0, Spring Data JPA + Hibernate, Spring Web MVC·Validation, PostgreSQL
 - `backend/src/main/resources/static/`: HTML·CSS·JavaScript 모니터링 화면. 별도 프런트엔드 빌드나 외부 CDN 없음
-- `docker-compose.yml`: 백엔드·수집기 실행. 호스트에 공개하는 포트는 없습니다.
-- `Jenkinsfile`: 기존 통합 배포, 전환 완료 전까지 유지
-- `Jenkinsfile.backend`, `Jenkinsfile.collector`: 서비스별 독립 빌드·배포, main 웹훅과 수동 실행 지원
+- `deploy/compose.total.yml`: 백엔드·수집기 통합 실행(현재 A서버). 호스트에 공개하는 포트는 없습니다.
+- `deploy/compose.collector.yml`: 추가 서버의 수집기 실행
+- `backend/Jenkinsfile`: 백엔드 독립 빌드·배포
+- `collector/Jenkinsfile`: A·B서버 수집기 빌드·배포
 
 수집기는 Compose 내부 주소 `http://backend:8080/api/metrics`로 전송합니다.
 백엔드는 기본 네트워크와 기존 `npm-network`에 함께 연결합니다. 수집기는 기본 네트워크만 사용합니다.
 호스트 포트는 공개하지 않으므로 기존 WAS의 8080 포트와 충돌하지 않습니다.
 백엔드와 연결하기 위해 수집기의 `network_mode: none`은 제거했습니다.
 
-## Jenkins 배포 준비
+## Jenkins 배포 설정
 
-DB 접속 기본값과 요청받은 비밀번호는 `backend/src/main/resources/application.properties`에 설정되어 있습니다.
-DB 비밀번호용 `.env` 설정은 필요하지 않습니다. Jenkins는 기존 `.env`를 생성·덮어쓰지 않습니다.
+Jenkins 작업 두 개는 같은 Git 저장소와 `*/main` 브랜치를 사용합니다.
 
-기존 boot 서비스처럼 Jenkins에서 이미지를 빌드하고, 배포 폴더에는 Compose 파일만 복사합니다.
-파일명은 기존 서비스에 맞춰 `docker-compose.yml`을 사용합니다.
+- 백엔드 작업 `infra-monitor-backend`: Script Path `backend/Jenkinsfile`
+- 수집기 작업 `infra-monitor-collector`: Script Path `collector/Jenkinsfile`
+- 저장소 URL: `https://github.com/qufkr1029/infra-monitor.git`
+- Definition: Pipeline script from SCM, SCM: Git
+- 기존 통합 작업 `infra-monitor`는 비활성 상태로 유지합니다. 루트의 통합 Jenkinsfile은 제거했습니다.
+
+파일 이동을 반영할 때 Jenkins 웹에서 두 작업의 Script Path도 위 경로로 변경해야 합니다.
+Jenkinsfile은 이동 후에도 저장소 루트에서 명령을 실행하므로 이미지 빌드 경로는
+`./backend`, `./collector`를 그대로 사용합니다.
+
+두 작업은 A서버의 Docker 엔진과 각 작업의 같은 작업 공간에서 빌드·배포해야 합니다.
+Jenkins 컨테이너에서 Docker 소켓과 CLI·Compose에 접근할 수 있어야 합니다.
+여러 노드를 사용하면 두 Jenkinsfile의 `agent any`를 A서버 전용 라벨로 변경합니다.
+Jenkins 실행 계정은 `/home/ubuntu/docker/projects/infra-monitor`에 쓰기 권한이 필요합니다.
 
 백엔드는 서버에 있는 `gradle:9.8-jdk25-alpine` 이미지의 Gradle로 빌드합니다.
 Docker 빌드에서는 Wrapper를 실행하지 않아 Gradle 배포판을 별도로 다운로드하지 않습니다.
@@ -35,88 +47,42 @@ Gradle 캐시는 이미지의 기본 볼륨 경로 대신 `/opt/gradle-cache`에
 `dependencies` 단계가 모든 라이브러리 JAR를 미리 다운로드하는 것은 아니므로 실제 빌드에서 추가 다운로드가 발생할 수 있습니다.
 로컬 개발용 Gradle Wrapper도 9.8.0으로 맞췄으며, PC에 해당 배포판이 없으면 최초 실행 시 다운로드합니다.
 
-전제: Jenkins 작업은 A서버의 Docker 엔진을 사용해야 합니다. Jenkins가 컨테이너에서 실행된다면
-기존 boot 작업처럼 A서버의 Docker 소켓과 Docker CLI·Compose를 사용할 수 있어야 합니다.
-빌드와 배포 단계도 같은 Docker 엔진과 작업 공간을 사용해야 합니다.
-Jenkins에서 보이는 배포 경로가 호스트 경로와 다른 마운트라면 파일도 호스트의 다른 위치에 저장될 수 있으므로 확인합니다.
-다른 Jenkins 노드에서 실행하면 해당 노드를 모니터링하므로, 여러 노드가 있다면 `agent any`를 A서버 전용 라벨로 바꿉니다.
+## 독립 배포 동작
 
-1. 이 프로젝트의 변경 파일을 GitHub `main` 브랜치에 커밋·푸시합니다.
-2. Jenkins에 Pipeline 작업을 생성하고 다음을 설정합니다.
-   - Definition: Pipeline script from SCM
-   - SCM: Git
-   - Repository URL: `https://github.com/qufkr1029/infra-monitor.git`
-   - Branch Specifier: `*/main`
-   - Script Path: `Jenkinsfile`
-   - 비공개 저장소라면 Git 조회용 Credentials 선택
-3. 기존 boot 작업에서 사용 중인 Generic Webhook Trigger 플러그인을 사용합니다.
-   Jenkins Credentials에 Secret text를 만들고 ID를 `infra-monitor-webhook-token`으로 지정합니다.
-   비밀 값은 boot와 다른 임의의 토큰을 사용하며 Git에 저장하지 않습니다.
-4. Jenkins 작업을 처음 한 번 수동으로 빌드합니다. Jenkinsfile의 웹훅 트리거를 등록하고 최초 배포를 수행합니다.
-5. GitHub 저장소의 Webhooks에 다음을 설정합니다.
-   - Payload URL: `https://<Jenkins주소>/generic-webhook-trigger/invoke?token=<위 Secret text 값>`
-   - Content type: `application/json`
-   - 이벤트: Push events
-   - Active 활성화
-   - 위 토큰은 GitHub의 별도 Secret 입력란에 넣는 값이 아니라 Jenkins 트리거 인증 토큰입니다.
+백엔드는 백엔드 이미지만 빌드하고, 수집기는 수집기 이미지만 빌드합니다.
+A서버 배포 시 `deploy/compose.total.yml`을 작업별로 아래 파일에 복사합니다.
 
-파이프라인은 `infra-monitor-collector:latest`와 `infra-monitor-backend:latest` 이미지를 빌드하고,
-`/home/ubuntu/docker/projects/infra-monitor`를 생성한 뒤 Compose 파일을 복사해 컨테이너를 교체합니다.
-Jenkins 실행 계정에 해당 경로의 생성·쓰기 권한이 있어야 합니다. 권한이 없다면 호스트에서 미리 생성하고
-기존 boot 배포 폴더와 같은 방식으로 권한을 설정합니다. 기존 boot 이미지·컨테이너와는 분리하고 `npm-network`만 공유합니다.
-이미지 정리는 공유 Docker 엔진의 다른 프로젝트에 영향을 줄 수 있어 파이프라인에 넣지 않았습니다.
+- 백엔드: `/home/ubuntu/docker/projects/infra-monitor/docker-compose.backend.yml`
+- 수집기: `/home/ubuntu/docker/projects/infra-monitor/docker-compose.collector-local.yml`
 
-## 독립 배포 전환 준비
+서버의 복사 위치와 프로젝트 이름 `infra-monitor`는 유지합니다.
+두 작업이 서로 다른 파일을 사용하므로 Compose 덮어쓰기 충돌을 피하고,
+기존 배포 폴더의 `.env`도 그대로 사용합니다.
+서비스 이름과 `--no-deps`를 지정해 대상 컨테이너만 교체합니다.
+백엔드 컨테이너 이름은 `infra-monitor-backend`, A·B서버 수집기는 각각 `infra-monitor-collector`입니다.
 
-현재 A서버에서 실행 중인 Compose 프로젝트 `infra-monitor`를 유지하면서 서비스별로 교체합니다.
-`Jenkinsfile.backend`는 백엔드만, `Jenkinsfile.collector`는 수집기만 빌드합니다.
-배포 명령에 서비스 이름과 `--no-deps`를 지정하므로 다른 서비스는 시작·중지·재생성하지 않습니다.
-수집기의 전송 주소와 기존 Docker 내부 네트워크는 변경하지 않습니다.
+두 작업은 Generic Webhook Trigger와 `infra-monitor-webhook-token` Credentials를 사용합니다.
+GitHub의 main push 웹훅은 두 작업을 모두 호출하지만 각 작업이 마지막 성공 커밋과 현재 HEAD를 비교합니다.
 
-두 작업은 같은 A서버 Docker 엔진을 사용해야 합니다. 여러 노드를 사용하는 Jenkins에서는
-두 Jenkinsfile의 `agent any`를 A서버 전용 라벨로 변경합니다.
-배포 폴더의 `.env`는 그대로 사용하며 수집기 파일 로그용 폴더는 필요하지 않습니다.
-Compose 파일은 작업별로 `docker-compose.backend.yml`, `docker-compose.collector-local.yml`에
-복사하므로 두 작업이 같은 파일을 덮어쓰지 않습니다. 두 파일 모두 원본의 `name: infra-monitor`를
-유지하여 기존 컨테이너와 네트워크를 사용합니다. 이 구성은 기존 A서버의 독립 배포용입니다.
+- 백엔드: `backend/`, `deploy/compose.total.yml` 변경 시 빌드·배포
+- 수집기: `collector/`, `deploy/compose.total.yml`, `deploy/compose.collector.yml` 변경 시 빌드·배포
+- 각 Jenkinsfile은 해당 서비스 폴더에 포함되므로 변경 감지 대상입니다.
+- 문서만 변경하면 `Service changes: false`를 출력하고 빌드·배포를 생략합니다.
+- 이전 성공 커밋이 없거나 Build Now로 수동 실행하면 배포합니다.
+- 변경 비교 실패 시 작업은 실패합니다. 배포 실패 후에는 마지막 성공 커밋부터 다시 비교합니다.
 
-전환 순서:
+각 작업을 처음 한 번 실행하면 Jenkinsfile의 트리거가 등록됩니다.
+GitHub 웹훅은 기존 `/generic-webhook-trigger/invoke?token=<토큰>` 주소와 Push events 설정을 유지합니다.
+같은 서비스는 `disableConcurrentBuilds()`로 중복 실행을 막습니다.
+기존 통합 작업과 새 작업은 동시에 실행하지 않습니다.
+배포 명령이 성공하면 해당 서비스 저장소의 이전 이미지 태그와 교체 전 이미지를 정리합니다.
+현재 이미지와 다른 프로젝트 이미지는 정리하지 않으며 강제 삭제도 하지 않습니다.
+사용 중이거나 삭제에 실패한 이미지는 로그를 남기고 유지합니다. 빌드 캐시는 정리하지 않습니다.
 
-1. 두 Jenkinsfile을 저장소에 반영합니다. 기존 통합 작업에 자동 배포가 연결되어 있으면
-   이 push도 기존 방식으로 전체 배포될 수 있으므로 서비스별 검증과 구분합니다.
-2. 같은 저장소·`*/main`을 사용하는 Jenkins Pipeline 작업 두 개를 생성하고,
-   Script Path를 각각 `Jenkinsfile.backend`, `Jenkinsfile.collector`로 지정합니다.
-   Jenkinsfile의 트리거는 해당 파일로 작업을 실행할 때 등록됩니다.
-3. 기존 통합 작업이 실행 중이지 않은 상태에서 새 작업을 하나씩 수동 실행합니다.
-   대상 서비스의 컨테이너만 교체되고 다른 서비스의 컨테이너 ID·시작 시각은 유지되는지 확인합니다.
-   `ps` 출력만으로 지표 수신 성공을 보장하지 않으므로 화면의 새 지표도 확인합니다.
-4. 기존 통합 작업을 비활성화한 상태에서 자동 배포용 Jenkinsfile을 반영합니다.
-   새 작업을 각각 한 번 수동 실행하면 Generic Webhook Trigger가 등록됩니다.
-   두 작업 모두 기존 `infra-monitor-webhook-token` Credentials를 사용하므로 GitHub의 기존
-   웹훅 주소를 유지합니다. 등록 전에는 push만으로 새 작업이 실행되지 않습니다.
-   기존 통합 작업과 새 작업은 동시에 실행하지 않습니다.
-
-main push는 두 작업을 호출하지만 각 작업은 마지막 성공 빌드 커밋과 현재 HEAD를 비교하여
-해당 서비스 경로(`backend/` 또는 `collector/`), 해당 Jenkinsfile, `docker-compose.yml` 변경 시에만
-이미지 빌드·배포를 실행합니다. 수집기는 `docker-compose.collector.yml` 변경도 감지합니다.
-공용 Compose 변경은 두 서비스를 모두 배포합니다.
-문서만 변경되면 Checkout·변경 확인까지만 실행하고 빌드·배포는 생략합니다.
-웹훅 자체는 파일 경로를 구분하지 않고 두 Jenkins 작업을 모두 호출합니다.
-각 작업의 `Check Changes`가 배포 여부를 결정하며, 관련 변경이 없으면
-`Service changes: false`가 출력되고 빌드·배포 단계는 생략됩니다.
-따라서 Jenkins 작업이 실행됐다는 사실만으로 해당 컨테이너가 교체된 것은 아닙니다.
-이전 성공 빌드가 없으면 배포하며, Build Now로 수동 실행하면 변경이 없어도 배포합니다.
-변경 확인이 실패하면 작업을 실패 처리합니다. 이전 배포가 실패한 변경도 다음 빌드에서
-마지막 성공 커밋과 다시 비교하므로 배포 대상에 포함됩니다.
-
-각 작업은 `disableConcurrentBuilds()`로 같은 서비스의 중복 빌드·배포를 막습니다.
-서비스별 배포는 서로 다른 이미지와 Compose 복사본을 사용합니다.
-기존 배포 폴더의 `docker-compose.yml`은 새 작업에서 갱신하지 않으므로,
-전환 후 수동 작업도 해당 서비스의 Compose 복사본과 서비스 이름을 지정합니다.
-특히 `down`은 같은 프로젝트의 다른 서비스에도 영향을 줄 수 있으므로 독립 배포에 사용하지 않습니다.
-
-백엔드가 재시작하는 동안 수집기는 측정·콘솔 출력을 계속하지만 전송 실패 지표는 재전송하지 않습니다.
-백엔드 복구 후 새 지표부터 전송하므로 해당 기간의 DB 이력에는 공백이 생길 수 있습니다.
+수동 운영 시에도 위의 서비스별 Compose 복사본과 서비스 이름을 지정합니다.
+`down`은 같은 프로젝트의 다른 서비스에 영향을 줄 수 있으므로 독립 배포에 사용하지 않습니다.
+백엔드 재시작 동안 수집기는 측정·콘솔 출력을 계속하지만 전송 실패 지표는 재전송하지 않습니다.
+백엔드 복구 후 새 지표부터 전송하므로 해당 기간 DB 이력에는 공백이 생길 수 있습니다.
 
 ## 배포 후 서버에서 확인
 
@@ -128,16 +94,16 @@ docker network inspect npm-network
 
 ```bash
 cd /home/ubuntu/docker/projects/infra-monitor
-docker compose ps
-docker compose logs -f --tail=10 collector
+docker compose -f docker-compose.collector-local.yml ps
+docker compose -f docker-compose.collector-local.yml logs -f --tail=10 collector
 ```
 
 백엔드 기동과 지표 수신은 수집기 컨테이너에서 내부 API로 확인합니다.
 
 ```bash
-docker compose logs --tail=30 backend
-docker compose exec collector python -c 'import urllib.request; print(urllib.request.urlopen("http://backend:8080/api/health", timeout=3).read().decode())'
-docker compose exec collector python -c 'import urllib.request; print(urllib.request.urlopen("http://backend:8080/api/metrics/latest", timeout=3).read().decode())'
+docker compose -f docker-compose.backend.yml logs --tail=30 backend
+docker compose -f docker-compose.collector-local.yml exec collector python -c 'import urllib.request; print(urllib.request.urlopen("http://backend:8080/api/health", timeout=3).read().decode())'
+docker compose -f docker-compose.collector-local.yml exec collector python -c 'import urllib.request; print(urllib.request.urlopen("http://backend:8080/api/metrics/latest", timeout=3).read().decode())'
 ```
 
 `/api/health`는 DB 연결까지 정상이면 `{"status":"UP"}`을 반환하며, DB 연결 실패 시 HTTP 503입니다.
@@ -150,10 +116,10 @@ docker compose exec collector python -c 'import urllib.request; print(urllib.req
 
 ```bash
 # 상태 확인
-docker compose ps
+docker compose -f docker-compose.collector-local.yml ps
 
-# 중지 및 컨테이너 제거
-docker compose down
+# 수집기만 중지
+docker compose -f docker-compose.collector-local.yml stop collector
 ```
 
 ## Nginx Proxy Manager 연결
@@ -199,7 +165,7 @@ Proxy Host에 사용할 도메인을 등록하고 다음 값을 지정합니다.
 cd /home/ubuntu/docker/projects/infra-monitor
 nano .env
 # 기존 DB 설정을 유지하고 COLLECTION_INTERVAL_SECONDS를 원하는 값으로 수정 후 적용
-docker compose up -d
+docker compose -f docker-compose.collector-local.yml up -d --no-deps collector
 ```
 
 최초 Jenkins 배포 후에는 서버의 Compose 파일과 로컬 이미지로 재실행할 수 있습니다.
@@ -264,7 +230,7 @@ DB 지표는 기본 7일 보관합니다. 백엔드 스케줄러가 매시간 �
 배포 폴더 `.env`에서 `METRICS_RETENTION_ENABLED`(기본 `true`), `METRICS_RETENTION_DAYS`(기본 `7`),
 `METRICS_RETENTION_BATCH_SIZE`(기본 `1000`, 허용 `1~10000`),
 `METRICS_RETENTION_CRON`(기본 `"0 0 * * * *"`, UTC 기준 Spring 6필드 cron)을 설정할 수 있습니다.
-변경 후 `docker compose up -d`로 적용합니다.
+변경 후 `docker compose -f docker-compose.backend.yml up -d --no-deps backend`로 적용합니다.
 삭제된 공간은 PostgreSQL autovacuum을 통해 재사용되며, 디스크 파일 크기가 즉시 줄어드는 것은 아닙니다.
 `docs/schema.sql`은 엔티티 기준의 참고용 PostgreSQL DDL과 코멘트입니다. 엔티티 변경 시 함께 갱신합니다.
 이 파일은 실행 리소스 밖에 있으며 JAR·Docker 이미지에 포함하지 않습니다.
@@ -312,7 +278,7 @@ POST 형식은 수집기 콘솔에 출력하는 JSON과 같습니다. 시간은 
 
 ## B서버 수집기 SSH 배포
 
-`Jenkinsfile.collector`는 A서버 수집기 배포 후 B서버(`168.107.17.252:22`)에도 배포합니다.
+`collector/Jenkinsfile`는 A서버 수집기 배포 후 B서버(`168.107.17.252:22`)에도 배포합니다.
 B서버 배포 경로는 `/home/ubuntu/docker/projects/infra-monitor`입니다.
 소스 전체를 복사하거나 B서버에서 빌드하지 않고, A서버에서 완성한 이미지와 Compose만 전달합니다.
 
@@ -329,7 +295,7 @@ B서버 배포 경로는 `/home/ubuntu/docker/projects/infra-monitor`입니다.
 1. 커밋 ID 태그와 `latest` 태그로 수집기 이미지를 한 번 빌드합니다.
 2. 기존 A서버 수집기를 교체합니다. A서버 백엔드는 교체하지 않습니다.
 3. 이미지를 `docker save`로 파일에 내보냅니다.
-4. `docker-compose.collector.yml`의 `COLLECTOR_IMAGE`를 이번 커밋의 이미지 이름으로 치환해
+4. `deploy/compose.collector.yml`의 `COLLECTOR_IMAGE`를 이번 커밋의 이미지 이름으로 치환해
    `collector-deploy.yml`을 생성합니다. B서버에 별도의 `.env` 파일을 만들지 않습니다.
 5. SSH 플러그인으로 두 파일을 B서버의 `releases/<커밋ID>-<빌드번호>/`에 전송합니다.
    파일 전송이 끝난 뒤 `docker load`를 실행하며, 이미지 등록 완료까지 기다립니다.
@@ -337,7 +303,7 @@ B서버 배포 경로는 `/home/ubuntu/docker/projects/infra-monitor`입니다.
 7. 컨테이너 상태를 출력하고 성공한 경우 B서버 이미지 전송 파일을 삭제합니다.
    Jenkins 작업 공간의 전송 파일은 성공·실패와 관계없이 정리합니다.
 
-`docker-compose.collector.yml`은 B서버 실행용이며 `build` 설정이 없습니다.
+`deploy/compose.collector.yml`은 B서버 실행용이며 `build` 설정이 없습니다.
 프로젝트 이름은 `infra-monitor-collector`로 고정합니다. 로그 파일용 볼륨은 사용하지 않습니다.
 전송 목적지는 Compose에 HTTPS 주소로 직접 지정합니다.
 수집 간격은 기본 10초이며 환경변수 `COLLECTION_INTERVAL_SECONDS`로 변경할 수 있습니다.
@@ -347,13 +313,13 @@ Jenkins가 만든 버전별 Compose에는 이미지 태그가 직접 기록되�
 B서버 배포 단계 전체 제한 시간은 20분이고 SSH 연결·소켓 제한 시간은 60초입니다.
 명령·전송 실패 시 작업은 실패하며 다음 교체 명령을 진행하지 않습니다.
 B서버 배포 실패 시 이미 완료한 A서버 배포는 자동으로 되돌리지 않습니다.
-이전 버전 이미지와 Compose는 유지하며 자동 정리하지 않습니다.
+이전 수집기 이미지는 교체 명령 성공 후 정리합니다. 이전 버전 Compose 파일은 남지만 이미지 복구용으로 사용하지 않습니다.
 현재 SSH 접속은 확인 작업과 동일하게 `allowAnyHosts: true`를 사용해 호스트 키 검증을 생략합니다.
 
 현재 성공 판정은 컨테이너 시작과 `ps` 명령 완료까지입니다.
 배포 후 모니터링 화면에서 `prod-db-01`의 새 지표 수신도 확인합니다.
 서버 식별자는 `/etc/hostname`이므로 A서버와 달라야 합니다.
-이전 버전으로 복구할 때는 해당 버전 폴더의 `collector-deploy.yml`로 같은 프로젝트의 수집기를 교체합니다.
+이미지 복구는 지원하지 않고 새 이미지를 빌드·전송해 교체하는 방식으로 운영합니다.
 
 ## 수집기 콘솔 출력
 
@@ -362,7 +328,7 @@ B서버 배포 실패 시 이미 완료한 A서버 배포는 자동으로 되돌
 콘솔 출력은 다음 명령으로 확인합니다.
 
 ```bash
-docker compose logs -f --tail=10 collector
+docker compose -f docker-compose.collector-local.yml logs -f --tail=10 collector
 ```
 
 Docker가 보관하는 컨테이너 로그에는 Docker 데몬의 로그 설정이 적용됩니다.
@@ -378,8 +344,8 @@ Windows Docker Desktop은 A서버 지표 검증에 사용할 수 없습니다.
 docker build -t infra-monitor-collector:latest ./collector
 docker build -t infra-monitor-backend:latest ./backend
 # 위 PostgreSQL 설정 절차에 따라 .env 준비
-docker compose up -d
-docker compose logs -f --tail=10 collector
+docker compose --project-directory . -f deploy/compose.total.yml up -d
+docker compose --project-directory . -f deploy/compose.total.yml logs -f --tail=10 collector
 ```
 
 백엔드만 로컬에서 개발할 때는 JDK 25를 준비합니다. 기본 DB 접속값은 `application.properties`를 사용합니다.

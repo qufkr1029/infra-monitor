@@ -2,6 +2,7 @@ name: infra-monitor-collector
 
 services:
   collector:
+    container_name: infra-monitor-collector
     image: ${COLLECTOR_IMAGE:?Set COLLECTOR_IMAGE to the transferred image tag}
     restart: unless-stopped
     environment:

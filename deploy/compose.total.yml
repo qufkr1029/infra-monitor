@@ -2,6 +2,7 @@ name: infra-monitor
 
 services:
   backend:
+    container_name: infra-monitor-backend
     image: infra-monitor-backend:latest
     restart: unless-stopped
     environment:
@@ -20,6 +21,7 @@ services:
           - infra-monitor-backend
 
   collector:
+    container_name: infra-monitor-collector
     image: infra-monitor-collector:latest
     restart: unless-stopped
     environment:
